@@ -92,6 +92,7 @@ let liveActive = false;
 let liveReconnectTimer = null;
 let livePlaybackWatchdog = null;
 let liveLastVideoTime = -1;
+let instantSceneChange = false;
 const instanceId = readStorage("sessionStorage", "openmarquee-instance") || createInstanceId();
 writeStorage("sessionStorage", "openmarquee-instance", instanceId);
 
@@ -190,13 +191,22 @@ function cleanupScene(scene) {
 
 function transitionScene(nextScene) {
   const currentScene = stage.querySelector(".scene.active");
-  const effect = currentTransitionEffect();
+  const instant = instantSceneChange;
+  instantSceneChange = false;
+  const effect = instant ? "none" : currentTransitionEffect();
   applyTransitionClass(nextScene, effect);
 
   if (!currentScene) {
     stage.querySelectorAll(".scene").forEach((scene) => cleanupScene(scene));
     stage.replaceChildren(nextScene);
     requestAnimationFrame(() => nextScene.classList.add("active"));
+    return;
+  }
+
+  if (instant) {
+    cleanupScene(currentScene);
+    stage.replaceChildren(nextScene);
+    nextScene.classList.add("active");
     return;
   }
 
@@ -509,8 +519,8 @@ function createVideoPanel(item) {
   video.playsInline = true;
   video.controls = false;
   video.dataset.fit = fitMode();
-  video.onended = () => next();
-  video.onerror = () => next();
+  video.onended = () => nextInstant();
+  video.onerror = () => nextInstant();
 
   panel.append(backdrop, video);
   attemptPlay(backdrop);
@@ -551,8 +561,8 @@ function createAudioPanel(item) {
   const audio = document.createElement("audio");
   audio.src = item.url;
   audio.autoplay = true;
-  audio.onended = () => next();
-  audio.onerror = () => next();
+  audio.onended = () => nextInstant();
+  audio.onerror = () => nextInstant();
   panel.appendChild(audio);
   attemptPlay(audio);
   return panel;
@@ -755,6 +765,12 @@ async function play(sceneIndex) {
 function next() {
   if (!manifest?.items?.length) return;
   play((index + layoutSize()) % manifest.items.length);
+}
+
+function nextInstant() {
+  if (!manifest?.items?.length) return;
+  instantSceneChange = true;
+  next();
 }
 
 function previous() {
