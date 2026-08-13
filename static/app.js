@@ -5,9 +5,9 @@ const state = {
   screens: [],
   logs: [],
   reports: {},
-  settings: { selected_profiles: [], profiles_configured: false },
+  settings: { selected_profiles: [], profiles_configured: false, license: null },
   activeFolderId: "all",
-  auth: { authenticated: false, username: "", mfa_enabled: false },
+  auth: { authenticated: false, username: "", mfa_enabled: false, is_super_admin: false, license: null },
 };
 const selectedScreens = new Set();
 const ADMIN_IDLE_MS = 10 * 60 * 1000;
@@ -208,6 +208,18 @@ function escapeHtml(value) {
 
 function bytes(value) {
   return value > 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`;
+}
+
+function formatDateTime(timestamp) {
+  if (!timestamp) return "Not set";
+  return new Date(Number(timestamp) * 1000).toLocaleString();
+}
+
+function licenseLabel(license) {
+  if (!license) return "Checking";
+  if (license.licensed) return "Licensed";
+  if (license.trial) return "Free trial";
+  return "Expired";
 }
 
 function mediaTypeLabel(kind) {
@@ -514,6 +526,22 @@ function renderFolders() {
   `).join("");
 }
 
+function renderLicenseStatus() {
+  const license = state.settings.license || state.auth.license || {};
+  const modeEl = $("#license-mode");
+  const daysEl = $("#license-days");
+  const instanceEl = $("#license-instance");
+  const generateButton = $("#license-generate");
+  if (!modeEl || !daysEl || !instanceEl) return;
+  modeEl.textContent = licenseLabel(license);
+  modeEl.className = license.expired ? "license-expired" : (license.licensed ? "license-active" : "license-trial");
+  daysEl.textContent = license.valid
+    ? `- ${license.days_remaining || 0} day${Number(license.days_remaining || 0) === 1 ? "" : "s"} remaining, expires ${formatDateTime(license.expires_at)}`
+    : "- activation required";
+  instanceEl.textContent = license.instance_id || "Not ready";
+  if (generateButton) generateButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
+}
+
 function reportCard(title, value, note, icon) {
   return `
     <article>
@@ -603,6 +631,7 @@ function render() {
     helpCard("14. When does the administrator sign out?", "The Admin Panel signs out after 10 minutes without keyboard, mouse, or touch activity. Passive dashboard updates do not keep the session alive. Active live sharing is stopped before an inactivity logout.", "This rule is enforced by both the browser and server session record."),
     helpCard("15. How do I shut down OpenMarquee?", "Only a signed-in administrator can use the power icon in the header. Confirming shutdown stops live sharing, notifies connected players, closes the local service, and displays a safe offline message.", "The computer itself remains on. Start OpenMarquee again from its Desktop shortcut."),
     helpCard("16. Where are the Windows downloads?", "Compiled installers are attached to the GitHub Releases page, not stored in the source-code folders. Use the latest Setup EXE for installation or the portable ZIP for an extracted copy.", "The installer requires acceptance of the Terms and Conditions. Verify downloads with SHA256SUMS.txt. SmartScreen reputation requires a recognized code-signing certificate."),
+    helpCard("17. How does licensing work?", "Every installation starts with a 15-day free trial. After that, normal admin actions require an active license. The super admin can generate and activate signed license keys from Settings for 2 months, 6 months, or 1 year.", "License keys are signed for one installation instance. Keep the super-admin password private and change it through environment configuration for production."),
   ];
 
   $("#overview-screens").innerHTML = state.screens.map(overviewScreenCard).join("") || '<p class="empty">No screens paired yet.</p>';
@@ -618,6 +647,7 @@ function render() {
   renderLiveTargets();
   renderFolders();
   renderSelectionState();
+  renderLicenseStatus();
 }
 
 function go(view) {
@@ -1626,6 +1656,45 @@ function openRestartModal() {
   });
 }
 
+function openLicenseActivateModal() {
+  showModal(`
+    <p class="eyebrow">LICENSE</p>
+    <h2>Activate license</h2>
+    <p class="modal-copy">Only the super admin can activate a license. Paste the signed license key generated for this installation.</p>
+    <div class="field"><label>License key</label><textarea name="license_key" rows="5" required placeholder="OML1..."></textarea></div>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary"><i class="fa-solid fa-key"></i><span>Activate</span></button></div>
+  `, async (formData) => {
+    const result = await api("/api/license/activate", { method: "POST", body: formData });
+    state.settings.license = result.status;
+    state.auth.license = result.status;
+    toast("License activated");
+    await refresh();
+  });
+}
+
+function openLicenseGenerateModal() {
+  if (!state.auth.is_super_admin) {
+    toast("Super admin access required");
+    return;
+  }
+  showModal(`
+    <p class="eyebrow">SUPER ADMIN</p>
+    <h2>Generate license</h2>
+    <div class="field"><label>Customer or site name</label><input name="customer" placeholder="Customer name" value="OpenMarquee customer"></div>
+    <div class="field"><label>License duration</label><select name="duration">
+      <option value="2m">2 months</option>
+      <option value="6m">6 months</option>
+      <option value="1y">1 year</option>
+    </select></div>
+    <p class="helper-text">This key is signed for the current installation instance only.</p>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Generate</span></button></div>
+  `, async (formData) => {
+    const result = await api("/api/license/generate", { method: "POST", body: formData });
+    await copyText(result.license_key);
+    toast(`License generated and copied. Expires ${formatDateTime(result.license.expires_at)}`);
+  });
+}
+
 async function openMfaModal() {
   if (state.auth.mfa_enabled) {
     await showModal(`
@@ -1781,6 +1850,8 @@ $("#server-refresh").onclick = async () => {
 $("#server-sync").onclick = () => syncPlayersNow().catch((error) => toast(error.message));
 $("#server-restart").onclick = openRestartModal;
 $("#settings-shutdown-software").onclick = openShutdownModal;
+$("#license-activate").onclick = openLicenseActivateModal;
+$("#license-generate").onclick = openLicenseGenerateModal;
 
 $("#file-input").onchange = async (event) => {
   for (const file of event.target.files) {

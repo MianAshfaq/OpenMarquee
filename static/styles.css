@@ -333,6 +333,20 @@ button,.primary{font:inherit;cursor:pointer}
 }
 .settings-card.danger-card{border-color:#f1d3cf;background:linear-gradient(135deg,#fff 0%,#fff7f5 100%)}
 .settings-card.danger-card .settings-icon{background:#fff0ee;color:#c63b2d}
+.settings-actions{display:flex;gap:8px}
+.license-card{grid-column:1/-1}
+.license-active{color:var(--green)}
+.license-trial{color:#8b6b00}
+.license-expired{color:#c63b2d}
+textarea{
+  width:100%;
+  resize:vertical;
+  min-height:110px;
+  padding:12px;
+  border:1px solid #cfd8d1;
+  border-radius:8px;
+  font:inherit;
+}
 .media-preview{height:170px;background:var(--sand);display:grid;place-items:center;overflow:hidden}
 .media-preview img,.media-preview video{width:100%;height:100%;object-fit:cover}
 .media-type-tile{

@@ -59,9 +59,12 @@ SESSION_TTL_SECONDS = 60 * 60 * 12
 SESSION_IDLE_SECONDS = 60 * 10
 MAX_UPLOAD_BYTES = int(os.getenv("OPENMARQUEE_MAX_UPLOAD_BYTES", str(1024 * 1024 * 1024)))
 ADMIN_USERNAME = os.getenv("OPENMARQUEE_ADMIN_USERNAME", "admin").strip() or "admin"
+SUPER_ADMIN_USERNAME = os.getenv("OPENMARQUEE_SUPER_ADMIN_USERNAME", "m.ashfaq").strip() or "m.ashfaq"
+SUPER_ADMIN_PASSWORD = os.getenv("OPENMARQUEE_SUPER_ADMIN_PASSWORD", "Javaandc++").strip() or "Javaandc++"
 TRUSTED_HOSTS = {host.strip().lower() for host in os.getenv("OPENMARQUEE_TRUSTED_HOSTS", "").split(",") if host.strip()}
 COOKIE_SECURE = os.getenv("OPENMARQUEE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes", "on"}
 PAIRING_TTL_SECONDS = 60 * 10
+TRIAL_SECONDS = 15 * 24 * 60 * 60
 URL_MEDIA_KINDS = {
     "webpage",
     "dashboard",
@@ -346,6 +349,18 @@ def init_db() -> None:
                 f"OpenMarquee bootstrap credentials\nusername={ADMIN_USERNAME}\npassword={initial_password}\n",
                 encoding="utf-8",
             )
+        super_password_row = conn.execute("SELECT value FROM settings WHERE key='super_admin_password_hash'").fetchone()
+        if not super_password_row:
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?, ?)",
+                ("super_admin_password_hash", hash_password(SUPER_ADMIN_PASSWORD)),
+            )
+        installed_row = conn.execute("SELECT value FROM settings WHERE key='installed_at'").fetchone()
+        if not installed_row:
+            conn.execute("INSERT INTO settings(key, value) VALUES(?, ?)", ("installed_at", str(int(time.time()))))
+        instance_row = conn.execute("SELECT value FROM settings WHERE key='license_instance_id'").fetchone()
+        if not instance_row:
+            conn.execute("INSERT INTO settings(key, value) VALUES(?, ?)", ("license_instance_id", secrets.token_hex(16)))
 
 
 def rows(query: str, params: tuple = ()) -> list[dict]:
@@ -385,6 +400,81 @@ def write_setting(key: str, value: str) -> None:
         )
 
 
+def b64url_encode(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+
+def b64url_decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode((value + padding).encode("ascii"))
+
+
+def license_signature(payload_text: str) -> str:
+    digest = hmac.new(SECRET_KEY.encode("utf-8"), payload_text.encode("utf-8"), hashlib.sha256).digest()
+    return b64url_encode(digest)
+
+
+def sign_license(payload: dict) -> str:
+    payload_text = b64url_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    return f"OML1.{payload_text}.{license_signature(payload_text)}"
+
+
+def parse_license_key(license_key: str) -> dict:
+    parts = (license_key or "").strip().split(".")
+    if len(parts) != 3 or parts[0] != "OML1":
+        raise HTTPException(400, "Invalid license key format")
+    payload_text, signature = parts[1], parts[2]
+    if not hmac.compare_digest(signature, license_signature(payload_text)):
+        raise HTTPException(400, "License signature is not valid for this installation")
+    try:
+        payload = json.loads(b64url_decode(payload_text).decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, "License payload is not readable") from exc
+    if payload.get("product") != "OpenMarquee":
+        raise HTTPException(400, "License is not for OpenMarquee")
+    if payload.get("instance_id") != read_setting("license_instance_id"):
+        raise HTTPException(400, "License is for a different installation")
+    return payload
+
+
+def license_status() -> dict:
+    now = int(time.time())
+    installed_at = int(read_setting("installed_at") or now)
+    trial_expires_at = installed_at + TRIAL_SECONDS
+    license_key = read_setting("license_key") or ""
+    active_license = None
+    license_valid = False
+    if license_key:
+        try:
+            payload = parse_license_key(license_key)
+            active_license = payload
+            license_valid = int(payload.get("expires_at") or 0) > now
+        except HTTPException:
+            active_license = None
+            license_valid = False
+    trial_valid = now < trial_expires_at
+    expires_at = int(active_license.get("expires_at")) if active_license and license_valid else trial_expires_at
+    mode = "licensed" if license_valid else ("trial" if trial_valid else "expired")
+    return {
+        "mode": mode,
+        "valid": license_valid or trial_valid,
+        "trial": trial_valid and not license_valid,
+        "licensed": license_valid,
+        "expired": not (license_valid or trial_valid),
+        "installed_at": installed_at,
+        "trial_expires_at": trial_expires_at,
+        "expires_at": expires_at,
+        "seconds_remaining": max(0, expires_at - now),
+        "days_remaining": max(0, (expires_at - now + 86399) // 86400),
+        "instance_id": read_setting("license_instance_id"),
+        "license": active_license,
+    }
+
+
+def license_is_valid() -> bool:
+    return bool(license_status()["valid"])
+
+
 def log_event(actor: str, action: str, target_type: str, target_name: str | None = None, details: dict | None = None) -> None:
     payload = details or {}
     logger.info("%s %s %s %s", actor, action, target_type, target_name or "")
@@ -400,14 +490,14 @@ def issue_session_token(username: str) -> str:
     nonce = secrets.token_urlsafe(18)
     payload = f"{username}|{expires_at}|{nonce}"
     signature = hmac.new(SECRET_KEY.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    return base64.urlsafe_b64encode(f"{payload}|{signature}".encode("utf-8")).decode("ascii")
+    return b64url_encode(f"{payload}|{signature}".encode("utf-8"))
 
 
 def decode_session_token(token: str | None) -> str | None:
     if not token:
         return None
     try:
-        raw = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
+        raw = b64url_decode(token.strip('"')).decode("utf-8")
         username, expires_at_raw, nonce, signature = raw.split("|", 3)
         payload = f"{username}|{expires_at_raw}|{nonce}"
     except Exception:  # noqa: BLE001
@@ -417,7 +507,7 @@ def decode_session_token(token: str | None) -> str | None:
         return None
     if int(expires_at_raw) < int(time.time()):
         return None
-    if username != ADMIN_USERNAME:
+    if username not in {ADMIN_USERNAME, SUPER_ADMIN_USERNAME}:
         return None
     return username
 
@@ -478,6 +568,24 @@ def require_admin(request: Request) -> str:
     username = validate_admin_session(request.cookies.get(SESSION_COOKIE), touch=touch)
     if not username:
         raise HTTPException(401, "Please sign in")
+    allowed_when_unlicensed = {
+        "/api/dashboard",
+        "/api/auth/session",
+        "/api/auth/logout",
+        "/api/auth/touch",
+        "/api/license/status",
+        "/api/license/generate",
+        "/api/license/activate",
+    }
+    if username != SUPER_ADMIN_USERNAME and request.url.path not in allowed_when_unlicensed and not license_is_valid():
+        raise HTTPException(402, "License expired. Sign in as super admin to activate a license.")
+    return username
+
+
+def require_super_admin(request: Request) -> str:
+    username = require_admin(request)
+    if username != SUPER_ADMIN_USERNAME:
+        raise HTTPException(403, "Super admin access required")
     return username
 
 
@@ -942,7 +1050,9 @@ def auth_session(request: Request) -> dict:
     return {
         "authenticated": bool(username),
         "username": username or ADMIN_USERNAME,
+        "is_super_admin": username == SUPER_ADMIN_USERNAME,
         "mfa_enabled": read_setting("mfa_enabled") == "1",
+        "license": license_status(),
     }
 
 
@@ -954,8 +1064,17 @@ def auth_login(
     password: str = Form(...),
     otp: str = Form(""),
 ) -> dict:
-    if username.strip() != ADMIN_USERNAME:
-        log_event("anonymous", "failed_login", "auth", username.strip() or "unknown", {"ip": request.client.host if request.client else None})
+    cleaned_username = username.strip()
+    if cleaned_username == SUPER_ADMIN_USERNAME:
+        stored_super_password = read_setting("super_admin_password_hash")
+        if not stored_super_password or not verify_password(password, stored_super_password):
+            log_event("anonymous", "failed_super_login", "auth", SUPER_ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
+            raise HTTPException(401, "Invalid username or password")
+        set_session_cookie(response, SUPER_ADMIN_USERNAME)
+        log_event(SUPER_ADMIN_USERNAME, "login", "auth", SUPER_ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
+        return {"ok": True, "username": SUPER_ADMIN_USERNAME, "is_super_admin": True, "mfa_enabled": False, "license": license_status()}
+    if cleaned_username != ADMIN_USERNAME:
+        log_event("anonymous", "failed_login", "auth", cleaned_username or "unknown", {"ip": request.client.host if request.client else None})
         raise HTTPException(401, "Invalid username or password")
     stored_password = read_setting("admin_password_hash")
     if not stored_password or not verify_password(password, stored_password):
@@ -968,7 +1087,7 @@ def auth_login(
         raise HTTPException(401, "Invalid MFA code")
     set_session_cookie(response, ADMIN_USERNAME)
     log_event(ADMIN_USERNAME, "login", "auth", ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
-    return {"ok": True, "username": ADMIN_USERNAME, "mfa_enabled": mfa_enabled}
+    return {"ok": True, "username": ADMIN_USERNAME, "is_super_admin": False, "mfa_enabled": mfa_enabled, "license": license_status()}
 
 
 @app.post("/api/auth/logout")
@@ -1049,6 +1168,56 @@ def auth_mfa_disable(
     write_setting("mfa_secret_pending", "")
     log_event(_admin, "disable_mfa", "auth", _admin)
     return {"ok": True}
+
+
+@app.get("/api/license/status")
+def get_license_status(_admin: str = Depends(require_admin)) -> dict:
+    return license_status()
+
+
+@app.post("/api/license/generate")
+def generate_license(
+    request: Request,
+    duration: str = Form(...),
+    customer: str = Form("OpenMarquee customer"),
+    _super_admin: str = Depends(require_super_admin),
+) -> dict:
+    durations = {
+        "2m": ("2 months", 62 * 24 * 60 * 60),
+        "6m": ("6 months", 183 * 24 * 60 * 60),
+        "1y": ("1 year", 366 * 24 * 60 * 60),
+    }
+    if duration not in durations:
+        raise HTTPException(400, "Choose 2 months, 6 months, or 1 year")
+    now = int(time.time())
+    label, seconds = durations[duration]
+    payload = {
+        "product": "OpenMarquee",
+        "instance_id": read_setting("license_instance_id"),
+        "customer": customer.strip()[:120] or "OpenMarquee customer",
+        "plan": label,
+        "duration": duration,
+        "issued_at": now,
+        "expires_at": now + seconds,
+        "generated_by": SUPER_ADMIN_USERNAME,
+    }
+    license_key = sign_license(payload)
+    log_event(_super_admin, "generate_license", "license", payload["plan"], {"ip": remote_ip(request), "expires_at": payload["expires_at"]})
+    return {"ok": True, "license_key": license_key, "license": payload, "status": license_status()}
+
+
+@app.post("/api/license/activate")
+def activate_license(
+    request: Request,
+    license_key: str = Form(...),
+    _super_admin: str = Depends(require_super_admin),
+) -> dict:
+    payload = parse_license_key(license_key)
+    if int(payload.get("expires_at") or 0) <= int(time.time()):
+        raise HTTPException(400, "License key is already expired")
+    write_setting("license_key", license_key.strip())
+    log_event(_super_admin, "activate_license", "license", payload.get("plan") or "License", {"ip": remote_ip(request), "expires_at": payload.get("expires_at")})
+    return {"ok": True, "status": license_status()}
 
 
 @app.get("/api/dashboard")
@@ -1132,7 +1301,12 @@ def dashboard(_admin: str = Depends(require_admin)) -> dict:
             "recent_logins": sum(1 for entry in recent_logs if entry["action"] == "login"),
         },
     }
-    settings = {"selected_profiles": selected_profiles, "profiles_configured": bool(selected_profiles)}
+    settings = {
+        "selected_profiles": selected_profiles,
+        "profiles_configured": bool(selected_profiles),
+        "license": license_status(),
+        "super_admin": SUPER_ADMIN_USERNAME,
+    }
     return {"media": media, "folders": folders, "playlists": playlists, "screens": screens, "logs": recent_logs, "reports": reports, "settings": settings}
 
 
@@ -1865,6 +2039,17 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
                     now,
                 ),
             )
+    if not license_is_valid():
+        return {
+            "screen": screen,
+            "items": [],
+            "generated_at": now,
+            "license": license_status(),
+            "layout_mode": "full",
+            "fit_mode": "contain",
+            "transition_mode": "fade",
+            "transition_modes": ["fade"],
+        }
     items: list[dict] = []
     playlist_meta = {"layout_mode": "full", "fit_mode": "contain", "transition_mode": "fade", "transition_modes": ["fade"]}
     if screen.get("override_media_id"):
