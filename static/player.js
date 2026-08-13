@@ -2,6 +2,9 @@ const pair = document.querySelector("#pair");
 const stage = document.querySelector("#stage");
 const form = document.querySelector("#pair-form");
 const input = document.querySelector("#code");
+const playerControls = document.querySelector("#player-controls");
+const previousControl = document.querySelector("#previous-control");
+const nextControl = document.querySelector("#next-control");
 const fullscreenToggle = document.querySelector("#fullscreen-toggle");
 const playerBoot = document.querySelector("#player-boot");
 const bootRecoveryTimer = window.setTimeout(() => {
@@ -177,6 +180,11 @@ function cleanupScene(scene) {
   if (!scene) return;
   scene.querySelectorAll("[data-timer-id]").forEach((node) => {
     window.clearInterval(Number(node.dataset.timerId));
+  });
+  scene.querySelectorAll("video,audio").forEach((media) => {
+    media.pause();
+    media.removeAttribute("src");
+    media.load();
   });
 }
 
@@ -749,6 +757,12 @@ function next() {
   play((index + layoutSize()) % manifest.items.length);
 }
 
+function previous() {
+  if (!manifest?.items?.length) return;
+  const step = layoutSize();
+  play((index - step + manifest.items.length) % manifest.items.length);
+}
+
 async function requestFullscreenMode() {
   if (document.fullscreenElement) return;
   try {
@@ -756,46 +770,73 @@ async function requestFullscreenMode() {
   } catch {}
 }
 
-function hideFullscreenControl() {
-  fullscreenToggle.classList.add("hidden");
+function hidePlayerControls() {
+  playerControls.classList.add("hidden");
 }
 
-function showFullscreenControl() {
-  fullscreenToggle.classList.remove("hidden");
+function showPlayerControls() {
+  if (pair.style.display === "grid") return;
+  playerControls.classList.remove("hidden");
   clearTimeout(controlTimer);
-  if (document.fullscreenElement) {
-    controlTimer = window.setTimeout(hideFullscreenControl, 1800);
-  }
+  controlTimer = window.setTimeout(hidePlayerControls, 3000);
 }
 
 fullscreenToggle.onclick = async () => {
   if (document.fullscreenElement) {
     await document.exitFullscreen().catch(() => {});
-    hideFullscreenControl();
+    hidePlayerControls();
     return;
   }
   await requestFullscreenMode();
-  showFullscreenControl();
+  showPlayerControls();
 };
 
+previousControl.onclick = (event) => {
+  event.stopPropagation();
+  previous();
+  showPlayerControls();
+};
+
+nextControl.onclick = (event) => {
+  event.stopPropagation();
+  next();
+  showPlayerControls();
+};
+
+playerControls.onclick = (event) => event.stopPropagation();
 stage.ondblclick = () => requestFullscreenMode();
-document.addEventListener("mousemove", showFullscreenControl);
-document.addEventListener("touchstart", showFullscreenControl, { passive: true });
+document.addEventListener("mousemove", showPlayerControls);
+document.addEventListener("click", showPlayerControls);
+document.addEventListener("touchstart", showPlayerControls, { passive: true });
 document.addEventListener("keydown", (event) => {
-  if (event.key.toLowerCase() === "f") requestFullscreenMode();
+  const key = event.key;
+  if (["ArrowRight", "PageDown", "MediaTrackNext"].includes(key)) {
+    event.preventDefault();
+    next();
+    showPlayerControls();
+    return;
+  }
+  if (["ArrowLeft", "PageUp", "MediaTrackPrevious"].includes(key)) {
+    event.preventDefault();
+    previous();
+    showPlayerControls();
+    return;
+  }
+  if (key.toLowerCase() === "f") requestFullscreenMode();
   if (event.key === "Escape") {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    hideFullscreenControl();
+    hidePlayerControls();
   } else {
-    showFullscreenControl();
+    showPlayerControls();
   }
 });
 document.addEventListener("fullscreenchange", () => {
   fullscreenToggle.innerHTML = document.fullscreenElement
-    ? '<i class="fa-solid fa-compress"></i><span>Exit fullscreen</span>'
-    : '<i class="fa-solid fa-expand"></i><span>Fullscreen</span>';
-  if (document.fullscreenElement) showFullscreenControl();
-  else hideFullscreenControl();
+    ? '<i class="fa-solid fa-compress"></i>'
+    : '<i class="fa-solid fa-expand"></i>';
+  fullscreenToggle.setAttribute("aria-label", document.fullscreenElement ? "Exit fullscreen" : "Fullscreen");
+  if (document.fullscreenElement) showPlayerControls();
+  else hidePlayerControls();
 });
 
 function escapeHtml(value) {
@@ -804,7 +845,7 @@ function escapeHtml(value) {
   return el.innerHTML;
 }
 
-showFullscreenControl();
+hidePlayerControls();
 if (code) {
   connectLiveSocket();
   sync(true);
