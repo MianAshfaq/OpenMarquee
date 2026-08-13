@@ -6,7 +6,7 @@
   <title>OpenMarquee</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20260813-1">
 </head>
 <body class="app-loading">
   <div id="boot-shell">
@@ -50,6 +50,7 @@
       <button class="nav" data-view="activity"><i class="fa-solid fa-clock-rotate-left"></i><span>Activity</span></button>
       <button class="nav" data-view="help"><i class="fa-solid fa-circle-question"></i><span>FAQ & Guide</span></button>
       <button class="nav" data-view="reports"><i class="fa-solid fa-shield-halved"></i><span>Reports</span></button>
+      <button class="nav" data-view="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
     </nav>
     <div class="sidebar-foot">
       <div><span class="pulse"></span> Self-hosted and ready</div>
@@ -219,6 +220,46 @@
       </div>
       <div id="log-list" class="log-list"></div>
     </section>
+
+    <section id="settings" class="view">
+      <div class="section-title">
+        <div><p class="eyebrow">ADMIN SETTINGS</p><h2>Server controls</h2></div>
+      </div>
+      <div class="settings-grid">
+        <article class="settings-card">
+          <span class="settings-icon"><i class="fa-solid fa-rotate"></i></span>
+          <div>
+            <h3>Refresh admin data</h3>
+            <p>Reload screens, media, playlists, reports, and activity from the server.</p>
+          </div>
+          <button class="icon-control" id="server-refresh" aria-label="Refresh admin data" data-tooltip="Refresh admin data"><i class="fa-solid fa-arrows-rotate"></i></button>
+        </article>
+        <article class="settings-card">
+          <span class="settings-icon"><i class="fa-solid fa-satellite-dish"></i></span>
+          <div>
+            <h3>Sync all players</h3>
+            <p>Force connected LCD/player browsers to request the latest playlist and content immediately.</p>
+          </div>
+          <button class="icon-control primary-icon" id="server-sync" aria-label="Sync all players" data-tooltip="Sync all players"><i class="fa-solid fa-tower-broadcast"></i></button>
+        </article>
+        <article class="settings-card">
+          <span class="settings-icon"><i class="fa-solid fa-rotate-right"></i></span>
+          <div>
+            <h3>Restart server</h3>
+            <p>Restart the OpenMarquee service on this computer and reconnect the admin dashboard.</p>
+          </div>
+          <button class="icon-control" id="server-restart" aria-label="Restart server" data-tooltip="Restart server"><i class="fa-solid fa-rotate-right"></i></button>
+        </article>
+        <article class="settings-card danger-card">
+          <span class="settings-icon"><i class="fa-solid fa-power-off"></i></span>
+          <div>
+            <h3>Shut down software</h3>
+            <p>Stop live sharing, close player connections, and shut down the local OpenMarquee service.</p>
+          </div>
+          <button class="icon-control danger" id="settings-shutdown-software" aria-label="Shut down OpenMarquee" data-tooltip="Shut down software"><i class="fa-solid fa-power-off"></i></button>
+        </article>
+      </div>
+    </section>
   </main>
 
   <dialog id="modal">
@@ -229,6 +270,6 @@
   </dialog>
   <div id="toast"></div>
   <div id="shutdown-overlay" hidden><img class="brand-logo" src="/static/logo.svg" alt="OpenMarquee"><strong>OpenMarquee stopped safely</strong><span>Live sharing and player connections were closed. Use the Desktop shortcut to start the software again.</span></div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20260813-1"></script>
 </body>
 </html>

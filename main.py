@@ -2002,6 +2002,30 @@ async def shutdown_system(request: Request, _admin: str = Depends(require_admin)
     return {"ok": True, "message": "OpenMarquee is shutting down"}
 
 
+@app.post("/api/system/sync")
+async def sync_system(request: Request, _admin: str = Depends(require_admin)) -> dict:
+    screen_ids = [int(row["id"]) for row in rows("SELECT id FROM screens")]
+    await LIVE_SHARE.refresh_screens(screen_ids)
+    log_event(_admin, "sync", "system", "Players", {"ip": remote_ip(request), "screen_count": len(screen_ids)})
+    return {"ok": True, "message": f"Sync sent to {len(screen_ids)} screen records", "screen_count": len(screen_ids)}
+
+
+@app.post("/api/system/restart")
+async def restart_system(request: Request, _admin: str = Depends(require_admin)) -> dict:
+    screen_ids = [int(row["id"]) for row in rows("SELECT id FROM screens")]
+    await LIVE_SHARE.refresh_screens(screen_ids)
+    log_event(_admin, "restart", "system", "OpenMarquee", {"ip": remote_ip(request)})
+
+    def restart_process() -> None:
+        args = [sys.executable, *sys.argv[1:]] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
+        os.execv(sys.executable, args)
+
+    timer = threading.Timer(1.2, restart_process)
+    timer.daemon = True
+    timer.start()
+    return {"ok": True, "message": "OpenMarquee is restarting"}
+
+
 if __name__ == "__main__":
     import uvicorn
 

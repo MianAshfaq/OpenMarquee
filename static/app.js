@@ -631,6 +631,7 @@ function go(view) {
     activity: "Recent activity and audit trail",
     help: "FAQ and full usage guide",
     reports: "Operations and security reports",
+    settings: "Admin server settings",
   }[view];
 }
 
@@ -994,9 +995,11 @@ function openFolderBuilder() {
     <div class="field"><label>Folder name</label><input name="name" placeholder="Retail campaign" required></div>
     <div class="modal-footer">${modalCancelButton()}<button class="primary">Create folder</button></div>
   `, async (formData) => {
-    await api("/api/folders", { method: "POST", body: formData });
-    toast("Folder created");
+    const folder = await api("/api/folders", { method: "POST", body: formData });
+    state.activeFolderId = String(folder.id);
+    toast(`Folder created: ${folder.name}`);
     await refresh();
+    go("library");
   });
 }
 
@@ -1583,6 +1586,45 @@ function openShutdownModal() {
   });
 }
 
+async function syncPlayersNow() {
+  const result = await api("/api/system/sync", { method: "POST" });
+  toast(result.message || "Players synced");
+  await refresh();
+}
+
+async function waitForServerReady(timeoutMs = 20000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const response = await fetch("/api/health", { cache: "no-store" });
+      if (response.ok) return true;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  }
+  return false;
+}
+
+function openRestartModal() {
+  showModal(`
+    <p class="eyebrow">ADMIN CONTROL</p>
+    <h2>Restart OpenMarquee server?</h2>
+    <p class="modal-copy">This restarts the local service, closes live player connections, and reconnects the dashboard after the server is ready again.</p>
+    <div class="stack-note"><i class="fa-solid fa-circle-info"></i> Use this after updates or when players need a clean server reconnect.</div>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary"><i class="fa-solid fa-rotate-right"></i><span>Restart server</span></button></div>
+  `, async () => {
+    await api("/api/system/restart", { method: "POST" });
+    toast("Server restarting...");
+    $("#modal").close();
+    const ready = await waitForServerReady();
+    if (ready) {
+      await checkSession();
+      toast("Server restarted");
+    } else {
+      toast("Server is still restarting. Refresh the page in a moment.");
+    }
+  });
+}
+
 async function openMfaModal() {
   if (state.auth.mfa_enabled) {
     await showModal(`
@@ -1731,6 +1773,13 @@ $("#logout-button").onclick = () => logoutAdmin("Signed out");
 $("#change-password").onclick = () => openPasswordModal();
 $("#mfa-button").onclick = () => openMfaModal();
 $("#shutdown-software").onclick = openShutdownModal;
+$("#server-refresh").onclick = async () => {
+  await refresh();
+  toast("Admin data refreshed");
+};
+$("#server-sync").onclick = () => syncPlayersNow().catch((error) => toast(error.message));
+$("#server-restart").onclick = openRestartModal;
+$("#settings-shutdown-software").onclick = openShutdownModal;
 
 $("#file-input").onchange = async (event) => {
   for (const file of event.target.files) {
