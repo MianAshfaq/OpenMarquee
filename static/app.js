@@ -586,6 +586,7 @@ function render() {
     helpCard("2. How does content reach the LCD?", "The LCD itself does not receive files directly by IP. A paired player device opens OpenMarquee, checks the assigned playlist, and automatically streams or loads the content for that screen.", "This is why the player status matters more than simple network ping. A screen can answer ping and still be disconnected from playback."),
     helpCard("2b. Can one pairing code open on multiple browsers?", "Yes. After the first successful pairing, the screen code becomes reusable. Open the player on another browser, device, or tab and enter the same six-character code. Every connected player receives the same playlist and live broadcasts.", "Each browser tab now receives its own player identity. The screen card shows the live player count and marks shared codes when more than one player is connected."),
     helpCard("3. How do I publish media?", "Upload images, videos, PDFs, audio, or add URLs from the Media Library. Then create a playlist, set durations, choose transitions, and publish that playlist to one screen, selected screens, or all screens.", "Use split layouts only when you intentionally want multiple items visible at the same time. Full screen stays the default."),
+    helpCard("3b. How do I control playlist order?", "Open a playlist and drag the numbered items into the sequence you want. OpenMarquee saves that exact order, plays item 1, then item 2, then item 3, and loops back to item 1 after the final item.", "You can still set each item duration separately, or use Apply to all for one shared timing."),
     helpCard("4. How do text ads work?", "Choose Add text in the Media Library, select a preset, then customize headline, supporting copy, animation, font style, colors, alignment, and folder. Saved text ads can also be edited later from the library.", "Text slides are ideal for promotions, meeting notices, Arabic and Urdu welcome screens, safety alerts, and branded campaigns."),
     helpCard("4b. How do countdowns work?", "Use Add countdown to set a future date and time. The player will show a live countdown and automatically continue to the next playlist item after the timer completes.", "Countdowns work well for store openings, prayer room notices, launches, meetings, and event starts."),
     helpCard("5. What happens if there is no media?", "OpenMarquee now shows an animated branded idle scene instead of a blank or static empty screen. This keeps the display polished while waiting for content assignment.", "Once a playlist is assigned, the player swaps automatically on the next sync."),
@@ -729,7 +730,9 @@ function buildPlaylistRows(selectedItems) {
   return selectedItems.map((item, itemIndex) => {
     const media = mediaById(item.media_id);
     return `
-      <div class="playlist-item-row" data-item-index="${itemIndex}">
+      <div class="playlist-item-row" draggable="true" data-item-index="${itemIndex}">
+        <button class="playlist-drag-handle" type="button" aria-label="Drag item ${itemIndex + 1}"><i class="fa-solid fa-grip-vertical"></i></button>
+        <span class="playlist-sequence">${itemIndex + 1}</span>
         <div class="playlist-item-copy">
           <strong>${escapeHtml(media?.name || `Media ${item.media_id}`)}</strong>
           <small>${escapeHtml(mediaTypeLabel(media?.kind || "media item"))}</small>
@@ -749,10 +752,11 @@ function buildPlaylistRows(selectedItems) {
 
 function playlistEditorMarkup(playlist, selectedItems) {
   const selectedIds = new Set(selectedItems.map((item) => Number(item.media_id)));
+  const isEdit = !!playlist.id;
   return `
     <p class="eyebrow">PLAYLIST BUILDER</p>
-    <h2>Edit playlist</h2>
-    <div class="field"><label>Playlist name</label><input name="name" value="${escapeHtml(playlist.name)}" required></div>
+    <h2>${isEdit ? "Edit playlist" : "Build a playlist"}</h2>
+    <div class="field"><label>Playlist name</label><input name="name" placeholder="Morning announcements" value="${escapeHtml(playlist.name || "")}" required></div>
     <div class="playlist-config-grid">
       <div class="field">
         <label>Layout</label>
@@ -788,6 +792,7 @@ function playlistEditorMarkup(playlist, selectedItems) {
     </div>
     <div class="field">
       <label>Items in playlist</label>
+      <p class="helper-text">Drag items up or down to set the exact playback sequence. The player follows these numbers from first to last, then repeats.</p>
       <div class="playlist-item-list" id="playlist-item-list">${buildPlaylistRows(selectedItems)}</div>
     </div>
     <div class="field">
@@ -801,7 +806,7 @@ function playlistEditorMarkup(playlist, selectedItems) {
         `).join("")}
       </div>
     </div>
-    <div class="modal-footer">${modalCancelButton()}<button class="primary">Save playlist</button></div>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary">${isEdit ? "Save playlist" : "Create playlist"}</button></div>
   `;
 }
 
@@ -830,13 +835,54 @@ function collectTransitionModes(formData) {
   return [String(formData.get("transition_mode") || "fade")];
 }
 
+function syncPlaylistDraftDurations() {
+  (window.playlistDraft || []).forEach((item, itemIndex) => {
+    const inputEl = $(`input[name="duration_${itemIndex}"]`);
+    if (inputEl) item.duration = Math.max(2, Number(inputEl.value || item.duration || 10));
+  });
+}
+
 function bindPlaylistEditor(selectedItems) {
   window.playlistDraft = selectedItems.map((item) => ({ ...item }));
   const rebuild = () => {
     const list = $("#playlist-item-list");
     if (list) list.innerHTML = buildPlaylistRows(window.playlistDraft);
+    $$(".playlist-duration-field input").forEach((inputEl) => {
+      inputEl.oninput = () => {
+        const row = inputEl.closest(".playlist-item-row");
+        const rowIndex = Number(row?.dataset.itemIndex || 0);
+        if (window.playlistDraft[rowIndex]) {
+          window.playlistDraft[rowIndex].duration = Math.max(2, Number(inputEl.value || 10));
+        }
+      };
+    });
+    $$(".playlist-item-row").forEach((row) => {
+      row.ondragstart = (event) => {
+        syncPlaylistDraftDurations();
+        row.classList.add("dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", row.dataset.itemIndex);
+      };
+      row.ondragend = () => row.classList.remove("dragging");
+      row.ondragover = (event) => {
+        event.preventDefault();
+        row.classList.add("drag-over");
+      };
+      row.ondragleave = () => row.classList.remove("drag-over");
+      row.ondrop = (event) => {
+        event.preventDefault();
+        row.classList.remove("drag-over");
+        const fromIndex = Number(event.dataTransfer.getData("text/plain"));
+        const toIndex = Number(row.dataset.itemIndex);
+        if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) || fromIndex === toIndex) return;
+        const [moved] = window.playlistDraft.splice(fromIndex, 1);
+        window.playlistDraft.splice(toIndex, 0, moved);
+        rebuild();
+      };
+    });
     $$("[data-remove-playlist-row]").forEach((button) => {
       button.onclick = () => {
+        syncPlaylistDraftDurations();
         const rowIndex = Number(button.dataset.removePlaylistRow);
         const removed = window.playlistDraft.splice(rowIndex, 1)[0];
         const checkbox = $(`input[name="media_pick"][value="${removed.media_id}"]`);
@@ -847,6 +893,7 @@ function bindPlaylistEditor(selectedItems) {
   };
   $$(".pick input[name='media_pick']").forEach((checkbox) => {
     checkbox.onchange = () => {
+      syncPlaylistDraftDurations();
       const mediaId = Number(checkbox.value);
       const existing = window.playlistDraft.find((item) => Number(item.media_id) === mediaId);
       if (checkbox.checked && !existing) window.playlistDraft.push({ media_id: mediaId, duration: 10 });
@@ -861,6 +908,7 @@ function bindPlaylistEditor(selectedItems) {
     applyButton.onclick = () => {
       const nextValue = Math.max(2, Number(applyInput.value || 10));
       $$(".playlist-duration-field input").forEach((inputEl) => { inputEl.value = String(nextValue); });
+      window.playlistDraft.forEach((item) => { item.duration = nextValue; });
     };
   }
 }
@@ -879,41 +927,18 @@ function openPlaylistBuilder() {
     go("library");
     return;
   }
-  showModal(`
-    <p class="eyebrow">NEW PLAYLIST</p>
-    <h2>Build a playlist</h2>
-    <div class="field"><label>Playlist name</label><input name="name" placeholder="Morning announcements" required></div>
-    <div class="playlist-config-grid">
-      <div class="field">
-        <label>Layout</label>
-        <select name="layout_mode">
-          <option value="full">Full screen</option>
-          <option value="split-2">Split screen 2</option>
-          <option value="split-4">Split screen 4</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Fit mode</label>
-        <select name="fit_mode">
-          <option value="contain">Show complete image</option>
-          <option value="cover">Fill more of the screen</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Primary transition</label>
-        <select name="transition_mode">${transitionOptions.map(([value, label]) => `<option value="${value}" ${value === "fade" ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select>
-      </div>
-    </div>
-    <div class="field">
-      <label>Transition rotation</label>
-      ${transitionPickerMarkup(["fade"])}
-    </div>
-    <div class="field"><label>Choose content</label><div class="picker picker-wide">${state.media.map((media) => `<label class="pick"><input type="checkbox" name="media" value="${media.id}"><span>${escapeHtml(media.name)}</span></label>`).join("")}</div></div>
-    <div class="field"><label>Default duration (seconds)</label><input name="duration" type="number" min="2" value="10"></div>
-    <div class="modal-footer">${modalCancelButton()}<button class="primary">Create playlist</button></div>
-  `, async (formData) => {
-    const ids = formData.getAll("media");
-    if (!ids.length) throw new Error("Select at least one item");
+  const draftItems = [];
+  const playlist = {
+    name: "",
+    items: [],
+    layout_mode: "full",
+    fit_mode: "contain",
+    transition_mode: "fade",
+    transition_modes: ["fade"],
+  };
+  showModal(playlistEditorMarkup(playlist, draftItems), async (formData) => {
+    const items = collectSelectedPlaylistItems(playlist, formData);
+    if (!items.length) throw new Error("Select at least one item");
     const transitionModes = collectTransitionModes(formData);
     const payload = new FormData();
     payload.set("name", formData.get("name"));
@@ -921,11 +946,12 @@ function openPlaylistBuilder() {
     payload.set("fit_mode", formData.get("fit_mode"));
     payload.set("transition_mode", formData.get("transition_mode"));
     payload.set("transition_modes", JSON.stringify(transitionModes));
-    payload.set("items", JSON.stringify(ids.map((id) => ({ media_id: Number(id), duration: Number(formData.get("duration")) }))));
+    payload.set("items", JSON.stringify(items));
     await api("/api/playlists", { method: "POST", body: payload });
     toast("Playlist created");
     await refresh();
   });
+  bindPlaylistEditor(draftItems);
 }
 
 function openSourceBuilder() {

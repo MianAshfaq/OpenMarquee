@@ -465,13 +465,43 @@ dialog form{padding:28px;position:relative}
 .playlist-item-list{display:grid;gap:10px}
 .playlist-item-row{
   display:grid;
-  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-columns:auto auto minmax(0,1fr) auto;
   gap:12px;
   align-items:center;
   padding:12px 14px;
   background:#fff;
   border:1px solid var(--line);
   border-radius:8px;
+}
+.playlist-item-row.dragging{
+  opacity:.58;
+}
+.playlist-item-row.drag-over{
+  border-color:#7aa66c;
+  box-shadow:0 0 0 3px rgba(216,240,107,.22);
+}
+.playlist-drag-handle{
+  width:34px;
+  height:34px;
+  border:1px solid #d4dde0;
+  border-radius:7px;
+  background:#f7faf7;
+  color:#5f7168;
+  display:grid;
+  place-items:center;
+  cursor:grab;
+}
+.playlist-drag-handle:active{cursor:grabbing}
+.playlist-sequence{
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  border-radius:999px;
+  background:#112218;
+  color:#d8f06b;
+  font-size:13px;
+  font-weight:900;
 }
 .playlist-row-actions{
   display:flex;
@@ -599,7 +629,8 @@ dialog form{padding:28px;position:relative}
   .media-grid,.screen-grid,.list-grid{grid-template-columns:1fr}
   .toolbar{justify-content:flex-start}
   .discover-row{grid-template-columns:1fr}
-  .playlist-item-row,.playlist-row-actions{grid-template-columns:1fr;display:grid}
+  .playlist-item-row{grid-template-columns:auto auto minmax(0,1fr)}
+  .playlist-row-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr}
   .header-actions{justify-content:flex-start}
 }
 
