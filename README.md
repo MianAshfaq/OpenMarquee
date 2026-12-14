@@ -34,11 +34,12 @@ smart TVs, Android players, Raspberry Pi devices, and web browsers.
 ### CyberOly licensing
 
 New installations include a 30-day trial. For live licensing, configure the
-server-only `OPENMARQUEE_LICENSE_PROVIDER_TOKEN` and the validate/activate paths
-provided by the CyberOly License Hub owner. OpenMarquee sends the product name,
-installation ID, current license key, and app version as JSON. Each endpoint
-must return JSON containing `valid` (boolean), `status`, and `expires_at` (Unix
-seconds), with optional `license_id`, `plan`, `customer`, and `offline_until`.
+server-only `OPENMARQUEE_LICENSE_PROVIDER_TOKEN` when required. The current
+CyberOly Worker uses `POST /api/v1/heartbeat`; OpenMarquee sends its installation
+code, product name, app version, and runtime metadata. The response contains
+`state.mode`, `state.status`, and `state.valid_until`, with signed payload and
+update metadata. OpenMarquee also supports custom validate/activate paths for a
+future multi-product API.
 The server caches the last valid response for the configured offline grace
 period and automatically rechecks renewal or revocation. Never put the token in
 the browser, `.env.example`, or a public repository. To purchase or renew,
