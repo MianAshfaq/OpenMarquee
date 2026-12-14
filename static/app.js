@@ -2038,6 +2038,7 @@ $("#new-countdown").onclick = () => openCountdownBuilder();
 $("#discover-screens").onclick = openDiscovery;
 $("#assign-selected").onclick = () => openBulkAssign(false);
 $("#master-play-selected").onclick = () => openMasterControl(false);
+$("#master-play-all").onclick = () => openMasterControl(true);
 $("#assign-all").onclick = () => openBulkAssign(true);
 $("#stop-selected").onclick = () => openBulkStop(false);
 $("#stop-all").onclick = () => openBulkStop(true);
