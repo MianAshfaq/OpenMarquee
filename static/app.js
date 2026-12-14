@@ -571,6 +571,8 @@ function renderLicenseStatus() {
   if (generateButton) generateButton.style.display = state.auth.is_super_admin && !provider.configured ? "inline-grid" : "none";
   if (superPasswordButton) superPasswordButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
   if (syncButton) syncButton.style.display = state.auth.is_super_admin && provider.configured ? "inline-grid" : "none";
+  const portInput = $("#server-port");
+  if (portInput && document.activeElement !== portInput) portInput.value = state.settings.server_port || location.port || 8787;
 }
 
 function reportCard(title, value, note, icon) {
@@ -1922,6 +1924,16 @@ $("#server-refresh").onclick = async () => {
 $("#server-sync").onclick = () => syncPlayersNow().catch((error) => toast(error.message));
 $("#server-restart").onclick = openRestartModal;
 $("#settings-shutdown-software").onclick = openShutdownModal;
+$("#server-port-save").onclick = async () => {
+  const port = Number($("#server-port")?.value || 0);
+  try {
+    await api("/api/settings/port", { method: "POST", body: JSON.stringify({ port }) });
+    toast(`Port ${port} saved. Restarting OpenMarquee...`);
+    window.setTimeout(() => openRestartModal(), 500);
+  } catch (error) {
+    toast(error.message);
+  }
+};
 $("#license-activate").onclick = openLicenseActivateModal;
 $("#license-generate").onclick = openLicenseGenerateModal;
 $("#license-sync").onclick = () => syncLicenseNow().catch((error) => toast(error.message));

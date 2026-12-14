@@ -1578,6 +1578,7 @@ def dashboard(_admin: str = Depends(require_admin)) -> dict:
         "profiles_configured": bool(selected_profiles),
         "license": license_status(),
         "super_admin": SUPER_ADMIN_USERNAME,
+        "server_port": int(read_setting("server_port") or os.getenv("OPENMARQUEE_PORT", "8787")),
     }
     return {"media": media, "folders": folders, "playlists": playlists, "screens": screens, "logs": recent_logs, "reports": reports, "settings": settings}
 
@@ -2498,6 +2499,20 @@ async def sync_system(request: Request, _admin: str = Depends(require_admin)) ->
     return {"ok": True, "message": f"Sync sent to {len(screen_ids)} screen records", "screen_count": len(screen_ids)}
 
 
+@app.post("/api/settings/port")
+async def update_server_port(request: Request, _admin: str = Depends(require_admin)) -> dict:
+    try:
+        payload = await request.json()
+        port = int(payload.get("port") or 0)
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(400, "Enter a valid TCP port") from exc
+    if not 1024 <= port <= 65535:
+        raise HTTPException(400, "Port must be between 1024 and 65535")
+    write_setting("server_port", str(port))
+    log_event(_admin, "update", "system", "Server port", {"port": port, "ip": remote_ip(request)})
+    return {"ok": True, "port": port, "restart_required": True}
+
+
 @app.post("/api/system/restart")
 async def restart_system(request: Request, _admin: str = Depends(require_admin)) -> dict:
     screen_ids = [int(row["id"]) for row in rows("SELECT id FROM screens")]
@@ -2505,7 +2520,15 @@ async def restart_system(request: Request, _admin: str = Depends(require_admin))
     log_event(_admin, "restart", "system", "OpenMarquee", {"ip": remote_ip(request)})
 
     def restart_process() -> None:
-        args = [sys.executable, *sys.argv[1:]] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
+        if getattr(sys, "frozen", False):
+            args = [sys.executable]
+        else:
+            args = [sys.executable, *sys.argv]
+            configured_port = str(read_setting("server_port") or os.getenv("OPENMARQUEE_PORT", "8787"))
+            if "--port" in args:
+                port_index = args.index("--port") + 1
+                if port_index < len(args):
+                    args[port_index] = configured_port
         os.execv(sys.executable, args)
 
     timer = threading.Timer(1.2, restart_process)
@@ -2517,5 +2540,6 @@ async def restart_system(request: Request, _admin: str = Depends(require_admin))
 if __name__ == "__main__":
     import uvicorn
 
-    threading.Timer(1.2, lambda: __import__("webbrowser").open("http://localhost:8787")).start()
-    uvicorn.run(app, host="0.0.0.0", port=8787, log_config=None, access_log=False)
+    selected_port = int(read_setting("server_port") or os.getenv("OPENMARQUEE_PORT", "8787"))
+    threading.Timer(1.2, lambda: __import__("webbrowser").open(f"http://localhost:{selected_port}")).start()
+    uvicorn.run(app, host="0.0.0.0", port=selected_port, log_config=None, access_log=False)
