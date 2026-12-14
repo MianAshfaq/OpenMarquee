@@ -261,6 +261,7 @@ def init_db() -> None:
                 fit_mode TEXT NOT NULL DEFAULT 'contain',
                 transition_mode TEXT NOT NULL DEFAULT 'fade',
                 transition_modes TEXT NOT NULL DEFAULT '["fade"]',
+                sync_mode TEXT NOT NULL DEFAULT 'independent',
                 created_at INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS screens (
@@ -353,6 +354,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE playlists ADD COLUMN transition_mode TEXT NOT NULL DEFAULT 'fade'")
         if "transition_modes" not in playlist_columns:
             conn.execute("""ALTER TABLE playlists ADD COLUMN transition_modes TEXT NOT NULL DEFAULT '["fade"]'""")
+        if "sync_mode" not in playlist_columns:
+            conn.execute("ALTER TABLE playlists ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'independent'")
         password_row = conn.execute("SELECT value FROM settings WHERE key='admin_password_hash'").fetchone()
         if not password_row:
             initial_password = os.getenv("OPENMARQUEE_ADMIN_PASSWORD", "").strip() or secrets.token_urlsafe(18)
@@ -1159,6 +1162,10 @@ def normalize_transition_modes(value: str) -> list[str]:
     return deduped or ["fade"]
 
 
+def normalize_sync_mode(value: str) -> str:
+    return "synchronized" if str(value or "").strip().lower() == "synchronized" else "independent"
+
+
 def parse_rss_feed(feed_url: str) -> dict:
     request = urllib.request.Request(feed_url, headers={"User-Agent": "OpenMarquee/1.0"})
     try:
@@ -1501,6 +1508,7 @@ def dashboard(_admin: str = Depends(require_admin)) -> dict:
     for playlist in playlists:
         playlist["items"] = json.loads(playlist["items"])
         playlist["transition_modes"] = normalize_transition_modes(playlist.get("transition_modes") or json.dumps([playlist.get("transition_mode") or "fade"]))
+        playlist["sync_mode"] = normalize_sync_mode(playlist.get("sync_mode"))
     folder_lookup = {folder["id"]: folder for folder in folders}
     for item in media:
         item["metadata"] = json.loads(item.get("metadata") or "{}")
@@ -2002,6 +2010,7 @@ def create_playlist(
     fit_mode: str = Form("contain"),
     transition_mode: str = Form("fade"),
     transition_modes: str = Form('["fade"]'),
+    sync_mode: str = Form("independent"),
     _admin: str = Depends(require_admin),
 ) -> dict:
     try:
@@ -2019,9 +2028,10 @@ def create_playlist(
     cleaned_fit = normalize_fit_mode(fit_mode)
     cleaned_transition = normalize_transition_mode(transition_mode)
     cleaned_transitions = normalize_transition_modes(transition_modes)
+    cleaned_sync = normalize_sync_mode(sync_mode)
     with db() as conn:
         cursor = conn.execute(
-            "INSERT INTO playlists(name, items, layout_mode, fit_mode, transition_mode, transition_modes, created_at) VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO playlists(name, items, layout_mode, fit_mode, transition_mode, transition_modes, sync_mode, created_at) VALUES(?,?,?,?,?,?,?,?)",
             (
                 name.strip() or "Untitled playlist",
                 json.dumps(cleaned),
@@ -2029,6 +2039,7 @@ def create_playlist(
                 cleaned_fit,
                 cleaned_transition,
                 json.dumps(cleaned_transitions),
+                cleaned_sync,
                 int(time.time()),
             ),
         )
@@ -2045,6 +2056,7 @@ async def update_playlist(
     fit_mode: str = Form("contain"),
     transition_mode: str = Form("fade"),
     transition_modes: str = Form('["fade"]'),
+    sync_mode: str = Form("independent"),
     _admin: str = Depends(require_admin),
 ) -> dict:
     try:
@@ -2055,6 +2067,7 @@ async def update_playlist(
     cleaned_fit = normalize_fit_mode(fit_mode)
     cleaned_transition = normalize_transition_mode(transition_mode)
     cleaned_transitions = normalize_transition_modes(transition_modes)
+    cleaned_sync = normalize_sync_mode(sync_mode)
     cleaned: list[dict] = []
     for item in parsed:
         media_id = int(item.get("media_id") or 0)
@@ -2064,7 +2077,7 @@ async def update_playlist(
     validate_playlist_items(cleaned)
     with db() as conn:
         cursor = conn.execute(
-            "UPDATE playlists SET name=?, items=?, layout_mode=?, fit_mode=?, transition_mode=?, transition_modes=? WHERE id=?",
+            "UPDATE playlists SET name=?, items=?, layout_mode=?, fit_mode=?, transition_mode=?, transition_modes=?, sync_mode=? WHERE id=?",
             (
                 name.strip() or "Untitled playlist",
                 json.dumps(cleaned),
@@ -2072,6 +2085,7 @@ async def update_playlist(
                 cleaned_fit,
                 cleaned_transition,
                 json.dumps(cleaned_transitions),
+                cleaned_sync,
                 playlist_id,
             ),
         )
@@ -2301,10 +2315,11 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
         raise HTTPException(410, "Pairing code expired. Refresh the pairing code from the admin panel.")
     with db() as conn:
         if not screen.get("paired_at"):
-            conn.execute("UPDATE screens SET last_seen=?, paired_at=? WHERE id=?", (now, now, screen["id"]))
+            conn.execute("UPDATE screens SET last_seen=?, paired_at=?, ip_address=? WHERE id=?", (now, now, client_ip, screen["id"]))
             screen["paired_at"] = now
         else:
-            conn.execute("UPDATE screens SET last_seen=? WHERE id=?", (now, screen["id"]))
+            conn.execute("UPDATE screens SET last_seen=?, ip_address=? WHERE id=?", (now, client_ip, screen["id"]))
+        screen["ip_address"] = client_ip
         cleaned_instance = (instance or "").strip()[:80]
         if cleaned_instance:
             conn.execute(
@@ -2337,7 +2352,7 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
             "transition_modes": ["fade"],
         }
     items: list[dict] = []
-    playlist_meta = {"layout_mode": "full", "fit_mode": "contain", "transition_mode": "fade", "transition_modes": ["fade"]}
+    playlist_meta = {"layout_mode": "full", "fit_mode": "contain", "transition_mode": "fade", "transition_modes": ["fade"], "sync_mode": "independent", "sync_started_at": now}
     if screen.get("override_media_id"):
         override_rows = rows("SELECT * FROM media WHERE id=?", (screen["override_media_id"],))
         if override_rows:
@@ -2349,7 +2364,7 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
                 "url": media["source_url"] or f"/media/{media['filename']}",
             })
     elif screen["playlist_id"]:
-        playlists = rows("SELECT items, layout_mode, fit_mode, transition_mode, transition_modes FROM playlists WHERE id=?", (screen["playlist_id"],))
+        playlists = rows("SELECT items, layout_mode, fit_mode, transition_mode, transition_modes, sync_mode, created_at FROM playlists WHERE id=?", (screen["playlist_id"],))
         if playlists:
             transition_modes_raw = playlists[0].get("transition_modes") or json.dumps([playlists[0].get("transition_mode") or "fade"])
             transition_modes = normalize_transition_modes(transition_modes_raw)
@@ -2358,6 +2373,8 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
                 "fit_mode": normalize_fit_mode(playlists[0].get("fit_mode") or "contain"),
                 "transition_mode": transition_modes[0],
                 "transition_modes": transition_modes,
+                "sync_mode": normalize_sync_mode(playlists[0].get("sync_mode")),
+                "sync_started_at": int(playlists[0].get("created_at") or now),
             }
             configured = json.loads(playlists[0]["items"])
             media_lookup = {m["id"]: m for m in rows("SELECT * FROM media")}

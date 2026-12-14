@@ -841,6 +841,13 @@ function playlistEditorMarkup(playlist, selectedItems) {
         <label>Primary transition</label>
         <select name="transition_mode">${transitionOptions.map(([value, label]) => `<option value="${value}" ${value === (playlist.transition_mode || "fade") ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select>
       </div>
+      <div class="field">
+        <label>Playback timing</label>
+        <select name="sync_mode">
+          <option value="independent" ${(playlist.sync_mode || "independent") === "independent" ? "selected" : ""}>Each player starts independently</option>
+          <option value="synchronized" ${playlist.sync_mode === "synchronized" ? "selected" : ""}>Synchronize all players</option>
+        </select>
+      </div>
     </div>
     <div class="field">
       <label>Transition rotation</label>
@@ -1010,6 +1017,7 @@ function openPlaylistBuilder() {
     payload.set("fit_mode", formData.get("fit_mode"));
     payload.set("transition_mode", formData.get("transition_mode"));
     payload.set("transition_modes", JSON.stringify(transitionModes));
+    payload.set("sync_mode", formData.get("sync_mode") || "independent");
     payload.set("items", JSON.stringify(items));
     await api("/api/playlists", { method: "POST", body: payload });
     toast("Playlist created");
@@ -1260,6 +1268,7 @@ window.editPlaylist = async (playlistId) => {
     payload.set("fit_mode", formData.get("fit_mode"));
     payload.set("transition_mode", formData.get("transition_mode"));
     payload.set("transition_modes", JSON.stringify(transitionModes));
+    payload.set("sync_mode", formData.get("sync_mode") || "independent");
     payload.set("items", JSON.stringify(items));
     await api(`/api/playlists/${playlistId}`, { method: "PUT", body: payload });
     toast("Playlist updated");

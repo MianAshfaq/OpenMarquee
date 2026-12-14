@@ -122,6 +122,8 @@ function buildManifestKey(nextManifest) {
     playlist: nextManifest?.screen?.playlist_id || "",
     layout: nextManifest?.layout_mode || "full",
     fit: nextManifest?.fit_mode || "contain",
+    sync: nextManifest?.sync_mode || "independent",
+    syncStarted: nextManifest?.sync_started_at || 0,
     transitions: nextManifest?.transition_modes || [nextManifest?.transition_mode || "fade"],
     items: items.map((item) => ({
       filename: item.filename,
@@ -130,6 +132,21 @@ function buildManifestKey(nextManifest) {
       url: item.url,
     })),
   });
+}
+
+function synchronizedStartIndex(nextManifest) {
+  if (nextManifest?.sync_mode !== "synchronized" || !nextManifest.items?.length) return 0;
+  const durations = nextManifest.items.map((item) => Math.max(2, Number(item.duration || 10)));
+  const total = durations.reduce((sum, duration) => sum + duration, 0);
+  if (!total) return 0;
+  let elapsed = (Date.now() / 1000) - Number(nextManifest.sync_started_at || 0);
+  elapsed = ((elapsed % total) + total) % total;
+  let position = 0;
+  for (let itemIndex = 0; itemIndex < durations.length; itemIndex += 1) {
+    position += durations[itemIndex];
+    if (elapsed < position) return itemIndex;
+  }
+  return 0;
 }
 
 async function sync(first = false) {
@@ -150,7 +167,7 @@ async function sync(first = false) {
     stage.dataset.fitMode = manifest.fit_mode || "contain";
 
     if (first || !stage.children.length || changed || (!hadItems && hasItems)) {
-      play(0);
+      play(nextManifest.sync_mode === "synchronized" ? synchronizedStartIndex(nextManifest) : 0);
     }
   } catch {
     if (first) {
