@@ -13,6 +13,7 @@ import mimetypes
 import os
 import secrets
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -1102,6 +1103,24 @@ def normalize_source_url(value: str) -> str:
     return cleaned
 
 
+def assert_public_url(value: str) -> str:
+    """Reject local/private destinations before the server fetches a remote feed."""
+    cleaned = normalize_source_url(value)
+    parsed = urllib.parse.urlparse(cleaned)
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname or hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".local"):
+        raise HTTPException(400, "RSS feeds must use a public hostname")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)}
+    except socket.gaierror as exc:
+        raise HTTPException(400, "RSS hostname could not be resolved") from exc
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            raise HTTPException(400, "RSS feeds cannot target private or local network addresses")
+    return cleaned
+
+
 def normalize_layout_mode(value: str) -> str:
     cleaned = (value or "full").strip().lower()
     if cleaned not in {"full", "split-2", "split-4"}:
@@ -1167,10 +1186,20 @@ def normalize_sync_mode(value: str) -> str:
 
 
 def parse_rss_feed(feed_url: str) -> dict:
-    request = urllib.request.Request(feed_url, headers={"User-Agent": "OpenMarquee/1.0"})
+    safe_url = assert_public_url(feed_url)
+
+    class PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, response, code, msg, headers, newurl):
+            safe_redirect = assert_public_url(newurl)
+            return super().redirect_request(request, response, code, msg, headers, safe_redirect)
+
+    request = urllib.request.Request(safe_url, headers={"User-Agent": "OpenMarquee/1.0"})
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            payload = response.read()
+        opener = urllib.request.build_opener(PublicRedirectHandler)
+        with opener.open(request, timeout=8) as response:
+            payload = response.read(2 * 1024 * 1024 + 1)
+            if len(payload) > 2 * 1024 * 1024:
+                raise HTTPException(413, "RSS feed is larger than the 2 MB limit")
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, "Unable to fetch RSS feed") from exc
     try:
