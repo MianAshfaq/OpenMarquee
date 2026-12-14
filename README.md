@@ -34,9 +34,7 @@ smart TVs, Android players, Raspberry Pi devices, and web browsers.
 
 ### Recommended installer
 
-Download `OpenMarquee-Setup-v0.3.2.exe` from the latest [GitHub release](https://github.com/MianAshfaq/OpenMarquee/releases/tag/v0.3.2) and run it. The installer includes the application runtime, adds OpenMarquee to the Desktop and Start Menu, and launches the local dashboard. Python is not required.
-
-The portable `OpenMarquee-v0.3.2-portable.zip` is also available for users who do not want installation. Extract the ZIP and run `OpenMarquee.exe`. Writable data is stored under `%LOCALAPPDATA%\OpenMarquee`.
+The latest source update is `0.3.3`. The portable `OpenMarquee-v0.3.3-portable.zip` can be extracted and started with `OpenMarquee.exe`; writable data is stored under `%LOCALAPPDATA%\OpenMarquee`. A Setup EXE is published separately when the Windows packaging environment has Inno Setup 6 available.
 
 The installer displays the OpenMarquee Terms and Conditions and requires acceptance before installation. Release assets include `SHA256SUMS.txt` for integrity verification. The current binaries are Microsoft Defender scanned but not digitally signed; broad Windows SmartScreen reputation requires a recognized publisher code-signing certificate.
 
@@ -48,13 +46,13 @@ The installer displays the OpenMarquee Terms and Conditions and requires accepta
 
 Open `http://localhost:8787`.
 
-Default admin login:
+For a new installation, set the admin and super-admin passwords through the
+environment before first start. If they are omitted, OpenMarquee generates
+strong bootstrap credentials in the local `data/` directory; rotate them after
+first login. Never publish bootstrap files or production secrets.
 
-- Username: `admin`
-- Password: `admin@123`
-
-After the first login, change the password from the admin header. If you enable
-MFA, the authenticator code rotates every 10 seconds.
+After the first login, change the admin password from the admin header and
+enable MFA. Authenticator codes rotate every 10 seconds.
 
 To use another computer or Raspberry Pi on the same network, open:
 

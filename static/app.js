@@ -6,6 +6,7 @@ const state = {
   logs: [],
   reports: {},
   settings: { selected_profiles: [], profiles_configured: false, license: null },
+  health: null,
   activeFolderId: "all",
   auth: { authenticated: false, username: "", mfa_enabled: false, is_super_admin: false, license: null },
 };
@@ -222,6 +223,26 @@ function licenseLabel(license) {
   return "Expired";
 }
 
+function formatUptime(seconds) {
+  const total = Math.max(0, Number(seconds || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  return hours ? `${hours}h ${minutes}m` : `${minutes}m ${Math.floor(total % 60)}s`;
+}
+
+function renderHealthStatus() {
+  const health = state.health || {};
+  const service = $("#health-service");
+  const database = $("#health-database");
+  const uptime = $("#health-uptime");
+  if (!service || !database || !uptime) return;
+  service.textContent = health.ok ? "Online" : "Unavailable";
+  database.textContent = health.database ? "Ready" : "Unavailable";
+  uptime.textContent = health.ok ? formatUptime(health.uptime_seconds) : "Unknown";
+  service.className = health.ok ? "health-good" : "health-bad";
+  database.className = health.database ? "health-good" : "health-bad";
+}
+
 function mediaTypeLabel(kind) {
   return {
     image: "Image / GIF",
@@ -338,6 +359,7 @@ async function checkSession() {
 
 async function refresh(passive = false) {
   if (!state.auth.authenticated) return;
+  state.health = await fetch("/api/health", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).catch(() => null);
   const next = await api("/api/dashboard", passive ? { headers: { "X-OpenMarquee-Passive": "1" } } : {});
   state.media = next.media || [];
   state.folders = next.folders || [];
@@ -528,11 +550,14 @@ function renderFolders() {
 
 function renderLicenseStatus() {
   const license = state.settings.license || state.auth.license || {};
+  const banner = $("#license-banner");
   const modeEl = $("#license-mode");
   const daysEl = $("#license-days");
   const instanceEl = $("#license-instance");
   const generateButton = $("#license-generate");
+  const superPasswordButton = $("#super-password");
   if (!modeEl || !daysEl || !instanceEl) return;
+  if (banner) banner.hidden = !license.expired;
   modeEl.textContent = licenseLabel(license);
   modeEl.className = license.expired ? "license-expired" : (license.licensed ? "license-active" : "license-trial");
   daysEl.textContent = license.valid
@@ -540,6 +565,7 @@ function renderLicenseStatus() {
     : "- activation required";
   instanceEl.textContent = license.instance_id || "Not ready";
   if (generateButton) generateButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
+  if (superPasswordButton) superPasswordButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
 }
 
 function reportCard(title, value, note, icon) {
@@ -648,6 +674,7 @@ function render() {
   renderFolders();
   renderSelectionState();
   renderLicenseStatus();
+  renderHealthStatus();
 }
 
 function go(view) {
@@ -1695,6 +1722,24 @@ function openLicenseGenerateModal() {
   });
 }
 
+function openSuperPasswordModal() {
+  if (!state.auth.is_super_admin) {
+    toast("Super admin access required");
+    return;
+  }
+  showModal(`
+    <p class="eyebrow">SUPER ADMIN SECURITY</p>
+    <h2>Change super-admin password</h2>
+    <div class="field"><label>Current password</label><input name="current_password" type="password" required></div>
+    <div class="field"><label>New password</label><input name="new_password" type="password" minlength="12" required></div>
+    <p class="helper-text">Use a unique password with at least 12 characters. Other super-admin sessions will be signed out.</p>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary">Save password</button></div>
+  `, async (formData) => {
+    await api("/api/auth/super-password", { method: "POST", body: formData });
+    toast("Super-admin password updated");
+  });
+}
+
 async function openMfaModal() {
   if (state.auth.mfa_enabled) {
     await showModal(`
@@ -1852,6 +1897,7 @@ $("#server-restart").onclick = openRestartModal;
 $("#settings-shutdown-software").onclick = openShutdownModal;
 $("#license-activate").onclick = openLicenseActivateModal;
 $("#license-generate").onclick = openLicenseGenerateModal;
+$("#super-password").onclick = openSuperPasswordModal;
 
 $("#file-input").onchange = async (event) => {
   for (const file of event.target.files) {

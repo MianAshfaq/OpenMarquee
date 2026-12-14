@@ -1,6 +1,16 @@
-# OpenMarquee 0.3.2
+# OpenMarquee 0.3.3
 
-This update fixes text-ad creation from the Media Library.
+## Security and operations hardening
+
+- Removed source-level super-admin password fallback for new installations.
+- Added generated bootstrap credentials and super-admin password rotation.
+- Added MFA coverage for super-admin login when MFA is enabled.
+- Added login throttling and trusted-proxy-aware client IP handling.
+- Enforced upload size limits while streaming, before oversized files are fully stored.
+- Added stronger browser isolation and HTTPS transport headers.
+- Added live service, database, uptime, and security indicators in Settings.
+
+This update also includes the earlier text-ad fixes from the 0.3.2 maintenance release.
 
 ## Fixes
 
@@ -12,7 +22,7 @@ This update fixes text-ad creation from the Media Library.
 
 ## Downloads
 
-- `OpenMarquee-Setup-v0.3.2.exe`: recommended Windows installer.
-- `OpenMarquee-v0.3.2-portable.zip`: extract and run `OpenMarquee.exe` without installation.
+- `OpenMarquee-Setup-v0.3.3.exe`: recommended Windows installer after the release build is published.
+- `OpenMarquee-v0.3.3-portable.zip`: extract and run `OpenMarquee.exe` without installation.
 
 The release build is scanned with Microsoft Defender and includes `SHA256SUMS.txt`. The binaries are not digitally signed; broad Windows SmartScreen reputation requires a recognized code-signing certificate.

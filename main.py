@@ -44,12 +44,13 @@ UPLOADS = ROOT / "uploads"
 STATIC = SOURCE_ROOT / "static"
 SECRET_PATH = ROOT / "data" / ".secret_key"
 BOOTSTRAP_PATH = ROOT / "data" / "admin-bootstrap.txt"
+SUPER_BOOTSTRAP_PATH = ROOT / "data" / "super-admin-bootstrap.txt"
 LOG_DIR = ROOT / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS.mkdir(parents=True, exist_ok=True)
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="OpenMarquee", version="0.3.2")
+app = FastAPI(title="OpenMarquee", version="0.3.3")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.mount("/media", StaticFiles(directory=UPLOADS), name="media")
 APP_STARTED_AT = int(time.time())
@@ -60,11 +61,15 @@ SESSION_IDLE_SECONDS = 60 * 10
 MAX_UPLOAD_BYTES = int(os.getenv("OPENMARQUEE_MAX_UPLOAD_BYTES", str(1024 * 1024 * 1024)))
 ADMIN_USERNAME = os.getenv("OPENMARQUEE_ADMIN_USERNAME", "admin").strip() or "admin"
 SUPER_ADMIN_USERNAME = os.getenv("OPENMARQUEE_SUPER_ADMIN_USERNAME", "m.ashfaq").strip() or "m.ashfaq"
-SUPER_ADMIN_PASSWORD = os.getenv("OPENMARQUEE_SUPER_ADMIN_PASSWORD", "Javaandc++").strip() or "Javaandc++"
+SUPER_ADMIN_PASSWORD = os.getenv("OPENMARQUEE_SUPER_ADMIN_PASSWORD", "").strip()
 TRUSTED_HOSTS = {host.strip().lower() for host in os.getenv("OPENMARQUEE_TRUSTED_HOSTS", "").split(",") if host.strip()}
+TRUSTED_PROXIES = {host.strip() for host in os.getenv("OPENMARQUEE_TRUSTED_PROXIES", "").split(",") if host.strip()}
 COOKIE_SECURE = os.getenv("OPENMARQUEE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes", "on"}
 PAIRING_TTL_SECONDS = 60 * 10
 TRIAL_SECONDS = 15 * 24 * 60 * 60
+LOGIN_MAX_FAILURES = 8
+LOGIN_LOCK_SECONDS = 15 * 60
+LOGIN_FAILURES: dict[str, tuple[int, int]] = {}
 URL_MEDIA_KINDS = {
     "webpage",
     "dashboard",
@@ -340,7 +345,7 @@ def init_db() -> None:
             conn.execute("""ALTER TABLE playlists ADD COLUMN transition_modes TEXT NOT NULL DEFAULT '["fade"]'""")
         password_row = conn.execute("SELECT value FROM settings WHERE key='admin_password_hash'").fetchone()
         if not password_row:
-            initial_password = os.getenv("OPENMARQUEE_ADMIN_PASSWORD", "").strip() or "admin@123"
+            initial_password = os.getenv("OPENMARQUEE_ADMIN_PASSWORD", "").strip() or secrets.token_urlsafe(18)
             conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?, ?)",
                 ("admin_password_hash", hash_password(initial_password)),
@@ -351,9 +356,14 @@ def init_db() -> None:
             )
         super_password_row = conn.execute("SELECT value FROM settings WHERE key='super_admin_password_hash'").fetchone()
         if not super_password_row:
+            initial_super_password = SUPER_ADMIN_PASSWORD or secrets.token_urlsafe(20)
             conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?, ?)",
-                ("super_admin_password_hash", hash_password(SUPER_ADMIN_PASSWORD)),
+                ("super_admin_password_hash", hash_password(initial_super_password)),
+            )
+            SUPER_BOOTSTRAP_PATH.write_text(
+                f"OpenMarquee super-admin bootstrap credentials\nusername={SUPER_ADMIN_USERNAME}\npassword={initial_super_password}\n",
+                encoding="utf-8",
             )
         installed_row = conn.execute("SELECT value FROM settings WHERE key='installed_at'").fetchone()
         if not installed_row:
@@ -573,6 +583,7 @@ def require_admin(request: Request) -> str:
         "/api/auth/session",
         "/api/auth/logout",
         "/api/auth/touch",
+        "/api/dashboard",
         "/api/license/status",
         "/api/license/generate",
         "/api/license/activate",
@@ -694,8 +705,34 @@ def write_selected_profiles(profiles: list[str]) -> None:
 
 
 def remote_ip(request: Request) -> str:
-    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    return forwarded or (request.client.host if request.client else "")
+    direct = request.client.host if request.client else ""
+    if direct in TRUSTED_PROXIES:
+        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        return forwarded or direct
+    return direct
+
+
+def login_is_locked(address: str) -> int:
+    failures, locked_until = LOGIN_FAILURES.get(address, (0, 0))
+    now = int(time.time())
+    if locked_until <= now:
+        if locked_until:
+            LOGIN_FAILURES.pop(address, None)
+        return 0
+    return locked_until - now
+
+
+def record_login_failure(address: str) -> None:
+    failures, locked_until = LOGIN_FAILURES.get(address, (0, 0))
+    now = int(time.time())
+    if locked_until > now:
+        return
+    failures += 1
+    LOGIN_FAILURES[address] = (failures, now + LOGIN_LOCK_SECONDS if failures >= LOGIN_MAX_FAILURES else 0)
+
+
+def clear_login_failures(address: str) -> None:
+    LOGIN_FAILURES.pop(address, None)
 
 
 def make_pairing_code() -> str:
@@ -781,7 +818,11 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -1064,27 +1105,43 @@ def auth_login(
     password: str = Form(...),
     otp: str = Form(""),
 ) -> dict:
+    address = remote_ip(request)
+    locked_for = login_is_locked(address)
+    if locked_for:
+        raise HTTPException(429, f"Too many failed attempts. Try again in {locked_for // 60 + 1} minutes.")
     cleaned_username = username.strip()
     if cleaned_username == SUPER_ADMIN_USERNAME:
         stored_super_password = read_setting("super_admin_password_hash")
         if not stored_super_password or not verify_password(password, stored_super_password):
-            log_event("anonymous", "failed_super_login", "auth", SUPER_ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
+            record_login_failure(address)
+            log_event("anonymous", "failed_super_login", "auth", SUPER_ADMIN_USERNAME, {"ip": address})
             raise HTTPException(401, "Invalid username or password")
+        mfa_enabled = read_setting("mfa_enabled") == "1"
+        mfa_secret = read_setting("mfa_secret") or ""
+        if mfa_enabled and not verify_totp(mfa_secret, otp):
+            record_login_failure(address)
+            log_event("anonymous", "failed_mfa", "auth", SUPER_ADMIN_USERNAME, {"ip": address})
+            raise HTTPException(401, "Invalid MFA code")
+        clear_login_failures(address)
         set_session_cookie(response, SUPER_ADMIN_USERNAME)
-        log_event(SUPER_ADMIN_USERNAME, "login", "auth", SUPER_ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
-        return {"ok": True, "username": SUPER_ADMIN_USERNAME, "is_super_admin": True, "mfa_enabled": False, "license": license_status()}
+        log_event(SUPER_ADMIN_USERNAME, "login", "auth", SUPER_ADMIN_USERNAME, {"ip": address})
+        return {"ok": True, "username": SUPER_ADMIN_USERNAME, "is_super_admin": True, "mfa_enabled": mfa_enabled, "license": license_status()}
     if cleaned_username != ADMIN_USERNAME:
-        log_event("anonymous", "failed_login", "auth", cleaned_username or "unknown", {"ip": request.client.host if request.client else None})
+        record_login_failure(address)
+        log_event("anonymous", "failed_login", "auth", cleaned_username or "unknown", {"ip": address})
         raise HTTPException(401, "Invalid username or password")
     stored_password = read_setting("admin_password_hash")
     if not stored_password or not verify_password(password, stored_password):
-        log_event(ADMIN_USERNAME, "failed_login", "auth", ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
+        record_login_failure(address)
+        log_event(ADMIN_USERNAME, "failed_login", "auth", ADMIN_USERNAME, {"ip": address})
         raise HTTPException(401, "Invalid username or password")
     mfa_enabled = read_setting("mfa_enabled") == "1"
     mfa_secret = read_setting("mfa_secret") or ""
     if mfa_enabled and not verify_totp(mfa_secret, otp):
-        log_event(ADMIN_USERNAME, "failed_mfa", "auth", ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
+        record_login_failure(address)
+        log_event(ADMIN_USERNAME, "failed_mfa", "auth", ADMIN_USERNAME, {"ip": address})
         raise HTTPException(401, "Invalid MFA code")
+    clear_login_failures(address)
     set_session_cookie(response, ADMIN_USERNAME)
     log_event(ADMIN_USERNAME, "login", "auth", ADMIN_USERNAME, {"ip": request.client.host if request.client else None})
     return {"ok": True, "username": ADMIN_USERNAME, "is_super_admin": False, "mfa_enabled": mfa_enabled, "license": license_status()}
@@ -1125,6 +1182,28 @@ def auth_password_change(
         conn.execute("DELETE FROM admin_sessions WHERE token_hash<>?", (current_hash,))
     BOOTSTRAP_PATH.unlink(missing_ok=True)
     log_event(_admin, "change_password", "auth", _admin)
+    return {"ok": True}
+
+
+@app.post("/api/auth/super-password")
+def super_password_change(
+    request: Request,
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    _super_admin: str = Depends(require_super_admin),
+) -> dict:
+    stored_password = read_setting("super_admin_password_hash")
+    if not stored_password or not verify_password(current_password, stored_password):
+        raise HTTPException(400, "Current super-admin password is not correct")
+    if len(new_password.strip()) < 12:
+        raise HTTPException(400, "Super-admin password must be at least 12 characters")
+    write_setting("super_admin_password_hash", hash_password(new_password.strip()))
+    current_token = request.cookies.get(SESSION_COOKIE)
+    current_hash = session_token_hash(current_token) if current_token else ""
+    with db() as conn:
+        conn.execute("DELETE FROM admin_sessions WHERE token_hash<>?", (current_hash,))
+    SUPER_BOOTSTRAP_PATH.unlink(missing_ok=True)
+    log_event(_super_admin, "change_super_password", "auth", _super_admin)
     return {"ok": True}
 
 
@@ -1366,6 +1445,24 @@ def convert_office_to_pdf(source: Path, destination: Path) -> None:
     raise HTTPException(400, "This Office file could not be converted. Install Microsoft Office or LibreOffice on the OpenMarquee server.")
 
 
+def save_upload_limited(file: UploadFile, destination: Path) -> int:
+    total = 0
+    try:
+        with destination.open("wb") as output:
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+                output.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return total
+
+
 @app.post("/api/media")
 def upload_media(folder_id: int = Form(0), file: UploadFile = File(...), _admin: str = Depends(require_admin)) -> dict:
     content_type = file.content_type or mimetypes.guess_type(file.filename or "")[0] or ""
@@ -1387,11 +1484,7 @@ def upload_media(folder_id: int = Form(0), file: UploadFile = File(...), _admin:
         raise HTTPException(400, "Supported uploads: images, videos, PDF, PowerPoint, Word, Excel, audio, and HTML.")
     filename = f"{secrets.token_hex(12)}{suffix}"
     destination = UPLOADS / filename
-    with destination.open("wb") as output:
-        shutil.copyfileobj(file.file, output)
-    if destination.stat().st_size > MAX_UPLOAD_BYTES:
-        destination.unlink(missing_ok=True)
-        raise HTTPException(400, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+    uploaded_size = save_upload_limited(file, destination)
     if kind == "office":
         pdf_filename = f"{secrets.token_hex(12)}.pdf"
         pdf_destination = UPLOADS / pdf_filename
@@ -1411,7 +1504,7 @@ def upload_media(folder_id: int = Form(0), file: UploadFile = File(...), _admin:
     with db() as conn:
         cursor = conn.execute(
             "INSERT INTO media(name, filename, kind, size, folder_id, source_url, metadata, created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (file.filename or filename, filename, kind, destination.stat().st_size, chosen_folder_id, None, json.dumps(metadata), int(time.time())),
+            (file.filename or filename, filename, kind, uploaded_size, chosen_folder_id, None, json.dumps(metadata), int(time.time())),
         )
         media_id = cursor.lastrowid
     log_event(_admin, "upload", "media", file.filename or filename, {"media_id": media_id, "kind": kind})

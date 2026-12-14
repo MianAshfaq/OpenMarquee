@@ -6,7 +6,7 @@
   <title>OpenMarquee</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20260813-5">
+  <link rel="stylesheet" href="/static/styles.css?v=20261214-1">
 </head>
 <body class="app-loading">
   <div id="boot-shell">
@@ -80,6 +80,11 @@
         <button class="icon-control danger" id="logout-button" aria-label="Sign out" data-tooltip="Sign out"><i class="fa-solid fa-right-from-bracket"></i></button>
       </div>
     </header>
+    <div id="license-banner" class="license-banner" hidden>
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <span>Your OpenMarquee license has expired. The dashboard is read-only until the super admin activates a new license from Settings.</span>
+      <button class="text-button" data-go="settings">Open Settings</button>
+    </div>
 
     <section id="overview" class="view active-view">
       <div class="stats">
@@ -225,6 +230,12 @@
       <div class="section-title">
         <div><p class="eyebrow">ADMIN SETTINGS</p><h2>Server controls</h2></div>
       </div>
+      <div class="system-health-grid">
+        <article class="health-card"><span><i class="fa-solid fa-heart-pulse"></i> Service</span><strong id="health-service">Checking</strong></article>
+        <article class="health-card"><span><i class="fa-solid fa-database"></i> Database</span><strong id="health-database">Checking</strong></article>
+        <article class="health-card"><span><i class="fa-solid fa-clock"></i> Uptime</span><strong id="health-uptime">Checking</strong></article>
+        <article class="health-card"><span><i class="fa-solid fa-shield-halved"></i> Security</span><strong id="health-security">Admin protected</strong></article>
+      </div>
       <div class="settings-grid">
         <article class="settings-card license-card">
           <span class="settings-icon"><i class="fa-solid fa-certificate"></i></span>
@@ -234,6 +245,7 @@
             <p>Instance: <span id="license-instance">Loading</span></p>
           </div>
           <div class="settings-actions">
+            <button class="icon-control" id="super-password" aria-label="Change super-admin password" data-tooltip="Change super-admin password"><i class="fa-solid fa-user-lock"></i></button>
             <button class="icon-control" id="license-activate" aria-label="Activate license" data-tooltip="Activate license"><i class="fa-solid fa-key"></i></button>
             <button class="icon-control primary-icon" id="license-generate" aria-label="Generate license" data-tooltip="Generate license"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
           </div>
@@ -282,6 +294,6 @@
   </dialog>
   <div id="toast"></div>
   <div id="shutdown-overlay" hidden><img class="brand-logo" src="/static/logo.svg" alt="OpenMarquee"><strong>OpenMarquee stopped safely</strong><span>Live sharing and player connections were closed. Use the Desktop shortcut to start the software again.</span></div>
-  <script src="/static/app.js?v=20260813-5"></script>
+  <script src="/static/app.js?v=20261214-1"></script>
 </body>
 </html>
