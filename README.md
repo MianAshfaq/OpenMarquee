@@ -29,6 +29,20 @@ smart TVs, Android players, Raspberry Pi devices, and web browsers.
 - Health endpoint, audit logs, and overview reports
 - Docker, `.env` example, and Nginx reverse proxy sample config
 - SQLite storage with no external cloud dependency
+- Optional CyberOly License Hub validation with automatic renewal/revocation checks and offline grace caching
+
+### CyberOly licensing
+
+New installations include a 30-day trial. For live licensing, configure the
+server-only `OPENMARQUEE_LICENSE_PROVIDER_TOKEN` and the validate/activate paths
+provided by the CyberOly License Hub owner. OpenMarquee sends the product name,
+installation ID, current license key, and app version as JSON. Each endpoint
+must return JSON containing `valid` (boolean), `status`, and `expires_at` (Unix
+seconds), with optional `license_id`, `plan`, `customer`, and `offline_until`.
+The server caches the last valid response for the configured offline grace
+period and automatically rechecks renewal or revocation. Never put the token in
+the browser, `.env.example`, or a public repository. To purchase or renew,
+contact `+923237770170` or `miana394@gmail.com`.
 
 ## Run on Windows
 

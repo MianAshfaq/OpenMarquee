@@ -16,12 +16,18 @@ publishing an exploit in an issue.
 - streamed upload enforcement so oversized files are rejected before they are fully stored
 - separate super-admin credential rotation and MFA coverage
 - signed installation-bound license keys
+- optional CyberOly live license validation with cached offline grace
 
 ## Production guidance
 
 - set `OPENMARQUEE_ADMIN_PASSWORD` and `OPENMARQUEE_SUPER_ADMIN_PASSWORD` before first production start, or protect the generated bootstrap files and rotate both passwords immediately
 - enable MFA for the admin account
 - keep the super-admin account private and use it only for licensing and security administration
+- configure `OPENMARQUEE_LICENSE_PROVIDER_TOKEN` only on the server; never place it in browser code or GitHub
+- configure the exact CyberOly validate/activate API paths supplied by the license portal owner
+- use a short-lived, product-scoped CyberOly API token where supported and rotate it if it is exposed
+- keep the provider response authoritative: `valid`, `status`, and `expires_at` are required; revocation must return `valid: false`
+- understand that no local license can be made impossible to copy; live validation, installation binding, server-side secrets, and revocation are the protection layers
 - place OpenMarquee behind TLS if exposed outside the local network
 - keep managed players on a restricted VLAN where possible
 - prefer dedicated kiosk runtimes for Raspberry Pi, Android TV, Fire TV, or mini PCs

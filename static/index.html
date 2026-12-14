@@ -6,7 +6,7 @@
   <title>OpenMarquee</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261214-1">
+  <link rel="stylesheet" href="/static/styles.css?v=20261214-2">
 </head>
 <body class="app-loading">
   <div id="boot-shell">
@@ -243,10 +243,12 @@
             <h3>License</h3>
             <p><strong id="license-mode">Checking</strong> <span id="license-days"></span></p>
             <p>Instance: <span id="license-instance">Loading</span></p>
+            <p>Provider: <span id="license-provider">Offline validation</span></p>
           </div>
           <div class="settings-actions">
             <button class="icon-control" id="super-password" aria-label="Change super-admin password" data-tooltip="Change super-admin password"><i class="fa-solid fa-user-lock"></i></button>
             <button class="icon-control" id="license-activate" aria-label="Activate license" data-tooltip="Activate license"><i class="fa-solid fa-key"></i></button>
+            <button class="icon-control" id="license-sync" aria-label="Sync license with provider" data-tooltip="Sync license with CyberOly"><i class="fa-solid fa-cloud-arrow-down"></i></button>
             <button class="icon-control primary-icon" id="license-generate" aria-label="Generate license" data-tooltip="Generate license"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
           </div>
         </article>
@@ -294,6 +296,6 @@
   </dialog>
   <div id="toast"></div>
   <div id="shutdown-overlay" hidden><img class="brand-logo" src="/static/logo.svg" alt="OpenMarquee"><strong>OpenMarquee stopped safely</strong><span>Live sharing and player connections were closed. Use the Desktop shortcut to start the software again.</span></div>
-  <script src="/static/app.js?v=20261214-1"></script>
+  <script src="/static/app.js?v=20261214-2"></script>
 </body>
 </html>

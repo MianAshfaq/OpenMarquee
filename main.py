@@ -66,10 +66,16 @@ TRUSTED_HOSTS = {host.strip().lower() for host in os.getenv("OPENMARQUEE_TRUSTED
 TRUSTED_PROXIES = {host.strip() for host in os.getenv("OPENMARQUEE_TRUSTED_PROXIES", "").split(",") if host.strip()}
 COOKIE_SECURE = os.getenv("OPENMARQUEE_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes", "on"}
 PAIRING_TTL_SECONDS = 60 * 10
-TRIAL_SECONDS = 15 * 24 * 60 * 60
+TRIAL_SECONDS = 30 * 24 * 60 * 60
 LOGIN_MAX_FAILURES = 8
 LOGIN_LOCK_SECONDS = 15 * 60
 LOGIN_FAILURES: dict[str, tuple[int, int]] = {}
+LICENSE_PROVIDER_URL = os.getenv("OPENMARQUEE_LICENSE_PROVIDER_URL", "https://license.cyberoly.com").strip().rstrip("/")
+LICENSE_PROVIDER_TOKEN = os.getenv("OPENMARQUEE_LICENSE_PROVIDER_TOKEN", "").strip()
+LICENSE_PROVIDER_VALIDATE_PATH = os.getenv("OPENMARQUEE_LICENSE_VALIDATE_PATH", "/api/v1/licenses/validate").strip()
+LICENSE_PROVIDER_ACTIVATE_PATH = os.getenv("OPENMARQUEE_LICENSE_ACTIVATE_PATH", "/api/v1/licenses/activate").strip()
+LICENSE_REMOTE_CHECK_SECONDS = int(os.getenv("OPENMARQUEE_LICENSE_REMOTE_CHECK_SECONDS", str(5 * 60)))
+LICENSE_OFFLINE_GRACE_SECONDS = int(os.getenv("OPENMARQUEE_LICENSE_OFFLINE_GRACE_SECONDS", str(72 * 60 * 60)))
 URL_MEDIA_KINDS = {
     "webpage",
     "dashboard",
@@ -447,7 +453,7 @@ def parse_license_key(license_key: str) -> dict:
     return payload
 
 
-def license_status() -> dict:
+def local_license_status() -> dict:
     now = int(time.time())
     installed_at = int(read_setting("installed_at") or now)
     trial_expires_at = installed_at + TRIAL_SECONDS
@@ -479,6 +485,113 @@ def license_status() -> dict:
         "instance_id": read_setting("license_instance_id"),
         "license": active_license,
     }
+
+
+def license_provider_enabled() -> bool:
+    return bool(LICENSE_PROVIDER_TOKEN and LICENSE_PROVIDER_URL and LICENSE_PROVIDER_VALIDATE_PATH)
+
+
+def license_provider_request(path: str, payload: dict) -> dict:
+    if not license_provider_enabled():
+        raise RuntimeError("Live license provider is not configured")
+    url = f"{LICENSE_PROVIDER_URL}/{path.lstrip('/')}"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {LICENSE_PROVIDER_TOKEN}",
+            "User-Agent": "OpenMarquee-License-Client/0.3.3",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=12) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise RuntimeError("License provider returned an invalid response")
+    return data
+
+
+def normalize_remote_license(payload: dict) -> dict:
+    now = int(time.time())
+    status = str(payload.get("status") or "").lower()
+    valid = bool(payload.get("valid", status in {"active", "licensed", "valid"}))
+    revoked = bool(payload.get("revoked", status in {"revoked", "cancelled", "canceled", "suspended"}))
+    expires_at = int(payload.get("expires_at") or payload.get("expiresAt") or 0)
+    if revoked or (expires_at and expires_at <= now):
+        valid = False
+    return {
+        "valid": valid,
+        "revoked": revoked,
+        "status": status or ("active" if valid else "invalid"),
+        "license_id": payload.get("license_id") or payload.get("licenseId"),
+        "plan": payload.get("plan") or payload.get("product_plan"),
+        "customer": payload.get("customer"),
+        "issued_at": int(payload.get("issued_at") or payload.get("issuedAt") or 0),
+        "expires_at": expires_at,
+        "offline_until": int(payload.get("offline_until") or payload.get("offlineUntil") or (now + LICENSE_OFFLINE_GRACE_SECONDS)),
+        "provider": "cyberoly",
+        "checked_at": now,
+    }
+
+
+def license_status(force_remote: bool = False) -> dict:
+    local = local_license_status()
+    if not license_provider_enabled():
+        local["provider"] = {"configured": False, "online": False, "last_checked_at": 0}
+        return local
+
+    now = int(time.time())
+    cached = parse_json(read_setting("license_remote_json"), {})
+    last_checked = int(read_setting("license_remote_checked_at") or 0)
+    remote = cached if isinstance(cached, dict) else {}
+    remote_error = ""
+    should_check = force_remote or not remote or now - last_checked >= LICENSE_REMOTE_CHECK_SECONDS
+    if should_check:
+        try:
+            remote = normalize_remote_license(license_provider_request(LICENSE_PROVIDER_VALIDATE_PATH, {
+                "product": "OpenMarquee",
+                "instance_id": read_setting("license_instance_id"),
+                "license_key": read_setting("license_key") or "",
+                "version": app.version,
+            }))
+            write_setting("license_remote_json", json.dumps(remote))
+            write_setting("license_remote_checked_at", str(now))
+            write_setting("license_remote_error", "")
+        except Exception as exc:  # noqa: BLE001
+            remote_error = str(exc)[:240]
+            write_setting("license_remote_error", remote_error)
+    else:
+        remote_error = read_setting("license_remote_error") or ""
+
+    if remote.get("valid") and int(remote.get("expires_at") or 0) > now:
+        expires_at = int(remote["expires_at"])
+        local.update({
+            "mode": "licensed-online" if should_check and not remote_error else "licensed-offline",
+            "valid": True,
+            "trial": False,
+            "licensed": True,
+            "expired": False,
+            "expires_at": expires_at,
+            "seconds_remaining": max(0, expires_at - now),
+            "days_remaining": max(0, (expires_at - now + 86399) // 86400),
+            "license": remote,
+        })
+    elif remote and (remote.get("revoked") or remote.get("status") in {"expired", "invalid", "suspended", "cancelled", "canceled"}):
+        local.update({"mode": "expired", "valid": False, "trial": False, "licensed": False, "expired": True, "license": remote, "seconds_remaining": 0, "days_remaining": 0})
+    elif remote_error and remote.get("valid") and int(remote.get("offline_until") or 0) > now:
+        expires_at = int(remote.get("expires_at") or now)
+        local.update({"mode": "licensed-offline", "valid": True, "trial": False, "licensed": True, "expired": False, "expires_at": expires_at, "license": remote})
+
+    local["provider"] = {
+        "configured": True,
+        "online": not bool(remote_error),
+        "last_checked_at": last_checked if not should_check else int(read_setting("license_remote_checked_at") or 0),
+        "error": remote_error,
+        "contact": {"phone": "+923237770170", "email": "miana394@gmail.com"},
+    }
+    return local
 
 
 def license_is_valid() -> bool:
@@ -1261,6 +1374,8 @@ def generate_license(
     customer: str = Form("OpenMarquee customer"),
     _super_admin: str = Depends(require_super_admin),
 ) -> dict:
+    if license_provider_enabled():
+        raise HTTPException(409, "Generate this product license in the CyberOly License Hub, then activate it here.")
     durations = {
         "2m": ("2 months", 62 * 24 * 60 * 60),
         "6m": ("6 months", 183 * 24 * 60 * 60),
@@ -1291,12 +1406,40 @@ def activate_license(
     license_key: str = Form(...),
     _super_admin: str = Depends(require_super_admin),
 ) -> dict:
-    payload = parse_license_key(license_key)
-    if int(payload.get("expires_at") or 0) <= int(time.time()):
-        raise HTTPException(400, "License key is already expired")
+    remote_payload = None
+    if license_provider_enabled():
+        try:
+            remote_payload = normalize_remote_license(license_provider_request(LICENSE_PROVIDER_ACTIVATE_PATH, {
+                "product": "OpenMarquee",
+                "instance_id": read_setting("license_instance_id"),
+                "license_key": license_key.strip(),
+                "version": app.version,
+            }))
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"Live license provider could not activate this key: {str(exc)[:180]}") from exc
+        if not remote_payload.get("valid"):
+            raise HTTPException(400, "The live license provider rejected this license")
+        payload = remote_payload
+    else:
+        payload = parse_license_key(license_key)
+        if int(payload.get("expires_at") or 0) <= int(time.time()):
+            raise HTTPException(400, "License key is already expired")
     write_setting("license_key", license_key.strip())
+    if remote_payload:
+        write_setting("license_remote_json", json.dumps(remote_payload))
+        write_setting("license_remote_checked_at", str(int(time.time())))
+        write_setting("license_remote_error", "")
     log_event(_super_admin, "activate_license", "license", payload.get("plan") or "License", {"ip": remote_ip(request), "expires_at": payload.get("expires_at")})
-    return {"ok": True, "status": license_status()}
+    return {"ok": True, "status": license_status(force_remote=True)}
+
+
+@app.post("/api/license/sync")
+def sync_license(request: Request, _super_admin: str = Depends(require_super_admin)) -> dict:
+    if not license_provider_enabled():
+        return {"ok": True, "status": license_status(), "message": "Live provider is not configured; using offline license validation."}
+    status = license_status(force_remote=True)
+    log_event(_super_admin, "sync_license", "license", status.get("mode"), {"ip": remote_ip(request), "provider": status.get("provider")})
+    return {"ok": True, "status": status}
 
 
 @app.get("/api/dashboard")

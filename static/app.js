@@ -556,6 +556,7 @@ function renderLicenseStatus() {
   const instanceEl = $("#license-instance");
   const generateButton = $("#license-generate");
   const superPasswordButton = $("#super-password");
+  const syncButton = $("#license-sync");
   if (!modeEl || !daysEl || !instanceEl) return;
   if (banner) banner.hidden = !license.expired;
   modeEl.textContent = licenseLabel(license);
@@ -564,8 +565,12 @@ function renderLicenseStatus() {
     ? `- ${license.days_remaining || 0} day${Number(license.days_remaining || 0) === 1 ? "" : "s"} remaining, expires ${formatDateTime(license.expires_at)}`
     : "- activation required";
   instanceEl.textContent = license.instance_id || "Not ready";
-  if (generateButton) generateButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
+  const provider = license.provider || {};
+  const providerEl = $("#license-provider");
+  if (providerEl) providerEl.textContent = provider.configured ? (provider.online ? "CyberOly online" : "CyberOly offline grace") : "Offline validation";
+  if (generateButton) generateButton.style.display = state.auth.is_super_admin && !provider.configured ? "inline-grid" : "none";
   if (superPasswordButton) superPasswordButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
+  if (syncButton) syncButton.style.display = state.auth.is_super_admin && provider.configured ? "inline-grid" : "none";
 }
 
 function reportCard(title, value, note, icon) {
@@ -657,7 +662,7 @@ function render() {
     helpCard("14. When does the administrator sign out?", "The Admin Panel signs out after 10 minutes without keyboard, mouse, or touch activity. Passive dashboard updates do not keep the session alive. Active live sharing is stopped before an inactivity logout.", "This rule is enforced by both the browser and server session record."),
     helpCard("15. How do I shut down OpenMarquee?", "Only a signed-in administrator can use the power icon in the header. Confirming shutdown stops live sharing, notifies connected players, closes the local service, and displays a safe offline message.", "The computer itself remains on. Start OpenMarquee again from its Desktop shortcut."),
     helpCard("16. Where are the Windows downloads?", "Compiled installers are attached to the GitHub Releases page, not stored in the source-code folders. Use the latest Setup EXE for installation or the portable ZIP for an extracted copy.", "The installer requires acceptance of the Terms and Conditions. Verify downloads with SHA256SUMS.txt. SmartScreen reputation requires a recognized code-signing certificate."),
-    helpCard("17. How does licensing work?", "Every installation starts with a 15-day free trial. After that, normal admin actions require an active license. The super admin can generate and activate signed license keys from Settings for 2 months, 6 months, or 1 year.", "License keys are signed for one installation instance. Keep the super-admin password private and change it through environment configuration for production."),
+    helpCard("17. How does licensing work?", "Every new installation starts with a 30-day free trial. After that, normal admin actions require an active license. With CyberOly provider mode, the super admin activates the license issued by the License Hub and OpenMarquee automatically rechecks renewal or revocation.", "License keys are bound to one installation instance. Purchase or renewal support: +923237770170 or miana394@gmail.com."),
   ];
 
   $("#overview-screens").innerHTML = state.screens.map(overviewScreenCard).join("") || '<p class="empty">No screens paired yet.</p>';
@@ -1687,8 +1692,9 @@ function openLicenseActivateModal() {
   showModal(`
     <p class="eyebrow">LICENSE</p>
     <h2>Activate license</h2>
-    <p class="modal-copy">Only the super admin can activate a license. Paste the signed license key generated for this installation.</p>
+    <p class="modal-copy">Only the super admin can activate a license. Paste the license key issued by the CyberOly License Hub. Offline signed keys remain supported when live provider mode is not configured.</p>
     <div class="field"><label>License key</label><textarea name="license_key" rows="5" required placeholder="OML1..."></textarea></div>
+    <p class="helper-text">To purchase or renew: +923237770170 or miana394@gmail.com</p>
     <div class="modal-footer">${modalCancelButton()}<button class="primary"><i class="fa-solid fa-key"></i><span>Activate</span></button></div>
   `, async (formData) => {
     const result = await api("/api/license/activate", { method: "POST", body: formData });
@@ -1720,6 +1726,18 @@ function openLicenseGenerateModal() {
     await copyText(result.license_key);
     toast(`License generated and copied. Expires ${formatDateTime(result.license.expires_at)}`);
   });
+}
+
+async function syncLicenseNow() {
+  if (!state.auth.is_super_admin) {
+    toast("Super admin access required");
+    return;
+  }
+  const result = await api("/api/license/sync", { method: "POST" });
+  state.settings.license = result.status;
+  state.auth.license = result.status;
+  toast(result.status.provider?.online ? "License synced with CyberOly" : "License sync unavailable; offline grace checked");
+  await refresh();
 }
 
 function openSuperPasswordModal() {
@@ -1897,6 +1915,7 @@ $("#server-restart").onclick = openRestartModal;
 $("#settings-shutdown-software").onclick = openShutdownModal;
 $("#license-activate").onclick = openLicenseActivateModal;
 $("#license-generate").onclick = openLicenseGenerateModal;
+$("#license-sync").onclick = () => syncLicenseNow().catch((error) => toast(error.message));
 $("#super-password").onclick = openSuperPasswordModal;
 
 $("#file-input").onchange = async (event) => {
