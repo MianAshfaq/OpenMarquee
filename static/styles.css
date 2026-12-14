@@ -320,6 +320,7 @@ button,.primary{font:inherit;cursor:pointer}
   color:#8b352c;
   font-size:13px;
 }
+.license-banner[hidden]{display:none}
 .license-banner span{flex:1;line-height:1.45}
 .license-banner .text-button{color:#8b352c}
 .system-health-grid{
