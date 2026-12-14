@@ -209,6 +209,41 @@ class LiveShareHub:
 LIVE_SHARE = LiveShareHub()
 
 
+class PlaybackControlHub:
+    def __init__(self) -> None:
+        self.admins: set[WebSocket] = set()
+        self.players: dict[tuple[int, str], WebSocket] = {}
+        self.states: dict[int, dict] = {}
+
+    async def send(self, socket: WebSocket | None, message: dict) -> None:
+        if socket is None:
+            return
+        try:
+            await socket.send_json(message)
+        except Exception:  # noqa: BLE001
+            self.admins.discard(socket)
+
+    async def broadcast(self, screen_ids: list[int], message: dict) -> None:
+        for (screen_id, _instance), socket in list(self.players.items()):
+            if screen_id in screen_ids:
+                await self.send(socket, message)
+
+    def item_count(self, screen_id: int) -> int:
+        screen_rows = rows("SELECT playlist_id FROM screens WHERE id=?", (screen_id,))
+        if not screen_rows or not screen_rows[0].get("playlist_id"):
+            return 1
+        playlist_rows = rows("SELECT items FROM playlists WHERE id=?", (screen_rows[0]["playlist_id"],))
+        if not playlist_rows:
+            return 1
+        try:
+            return max(1, len(json.loads(playlist_rows[0]["items"])))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return 1
+
+
+PLAYBACK_CONTROL = PlaybackControlHub()
+
+
 logger = logging.getLogger("openmarquee")
 if not logger.handlers:
     logger.setLevel(logging.INFO)
@@ -282,6 +317,7 @@ def init_db() -> None:
                 notes TEXT,
                 paired_at INTEGER,
                 code_expires_at INTEGER,
+                max_players INTEGER NOT NULL DEFAULT 1,
                 last_seen INTEGER,
                 created_at INTEGER NOT NULL
             );
@@ -321,6 +357,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE screens ADD COLUMN ip_address TEXT")
         if "notes" not in columns:
             conn.execute("ALTER TABLE screens ADD COLUMN notes TEXT")
+        if "max_players" not in columns:
+            conn.execute("ALTER TABLE screens ADD COLUMN max_players INTEGER NOT NULL DEFAULT 1")
         if "brand" not in columns:
             conn.execute("ALTER TABLE screens ADD COLUMN brand TEXT NOT NULL DEFAULT 'unknown'")
         if "model" not in columns:
@@ -2151,6 +2189,7 @@ def create_screen(
     profile: str = Form(""),
     ip_address: str = Form(""),
     notes: str = Form(""),
+    max_players: int = Form(1),
     _admin: str = Depends(require_admin),
 ) -> dict:
     code = secrets.token_hex(3).upper()
@@ -2158,10 +2197,11 @@ def create_screen(
     cleaned_brand = normalize_brand(brand)
     cleaned_runtime = normalize_runtime(runtime)
     cleaned_profile = normalize_profile(profile)
+    cleaned_max_players = max(0, min(999, int(max_players or 1)))
     mac_address, vendor_name, cleaned_brand = auto_brand_for(normalized_ip, cleaned_brand)
     with db() as conn:
         cursor = conn.execute(
-            "INSERT INTO screens(name, code, orientation, brand, model, runtime, ip_address, mac_address, vendor_name, profile, notes, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO screens(name, code, orientation, brand, model, runtime, ip_address, mac_address, vendor_name, profile, notes, max_players, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 name.strip() or "New screen",
                 code,
@@ -2174,6 +2214,7 @@ def create_screen(
                 vendor_name,
                 cleaned_profile,
                 notes.strip() or None,
+                cleaned_max_players,
                 int(time.time()),
             ),
         )
@@ -2283,16 +2324,18 @@ def update_screen(
     profile: str = Form(""),
     ip_address: str = Form(""),
     notes: str = Form(""),
+    max_players: int = Form(1),
     _admin: str = Depends(require_admin),
 ) -> dict:
     normalized_ip = normalize_ip_address(ip_address)
     cleaned_brand = normalize_brand(brand)
     cleaned_runtime = normalize_runtime(runtime)
     cleaned_profile = normalize_profile(profile)
+    cleaned_max_players = max(0, min(999, int(max_players or 1)))
     mac_address, vendor_name, cleaned_brand = auto_brand_for(normalized_ip, cleaned_brand)
     with db() as conn:
         cursor = conn.execute(
-            "UPDATE screens SET name=?, orientation=?, brand=?, model=?, runtime=?, ip_address=?, mac_address=?, vendor_name=?, profile=?, notes=? WHERE id=?",
+            "UPDATE screens SET name=?, orientation=?, brand=?, model=?, runtime=?, ip_address=?, mac_address=?, vendor_name=?, profile=?, notes=?, max_players=? WHERE id=?",
             (
                 name.strip() or "Unnamed screen",
                 orientation,
@@ -2304,6 +2347,7 @@ def update_screen(
                 vendor_name,
                 cleaned_profile,
                 notes.strip() or None,
+                cleaned_max_players,
                 screen_id,
             ),
         )
@@ -2340,6 +2384,16 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
         raise HTTPException(404, "Pairing code not found")
     PLAYER_PAIR_ATTEMPTS.pop(attempt_key, None)
     screen = screens[0]
+    cleaned_instance = (instance or "").strip()[:80]
+    max_players = int(screen.get("max_players") or 1)
+    if cleaned_instance and max_players > 0:
+        active_presence = rows(
+            "SELECT instance_id FROM player_presence WHERE screen_id=? AND last_seen>?",
+            (screen["id"], now - 45),
+        )
+        known_instance = any(row["instance_id"] == cleaned_instance for row in active_presence)
+        if not known_instance and len(active_presence) >= max_players:
+            raise HTTPException(409, f"This pairing code allows {max_players} connected player(s)")
     if not screen.get("paired_at") and int(screen.get("code_expires_at") or 0) < now:
         screen = ensure_pairing_code(screen)
         raise HTTPException(410, "Pairing code expired. Refresh the pairing code from the admin panel.")
@@ -2350,7 +2404,6 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
         else:
             conn.execute("UPDATE screens SET last_seen=?, ip_address=? WHERE id=?", (now, client_ip, screen["id"]))
         screen["ip_address"] = client_ip
-        cleaned_instance = (instance or "").strip()[:80]
         if cleaned_instance:
             conn.execute(
                 """
@@ -2421,6 +2474,89 @@ def player_manifest(request: Request, code: str, instance: str = "") -> dict:
     return {"screen": screen, "items": items, "generated_at": now, **playlist_meta}
 
 
+@app.websocket("/ws/control/admin")
+async def playback_control_admin(websocket: WebSocket) -> None:
+    username = validate_admin_session(websocket.cookies.get(SESSION_COOKIE), touch=True)
+    if not username:
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+    PLAYBACK_CONTROL.admins.add(websocket)
+    try:
+        while True:
+            message = await websocket.receive_json()
+            message_type = message.get("type")
+            requested = sorted({int(value) for value in message.get("screen_ids", []) if str(value).isdigit()})
+            allowed = {int(row["id"]) for row in rows("SELECT id FROM screens")}
+            screen_ids = [screen_id for screen_id in requested if screen_id in allowed]
+            if not screen_ids:
+                continue
+            if message_type == "master-start":
+                session_id = secrets.token_urlsafe(12)
+                for screen_id in screen_ids:
+                    PLAYBACK_CONTROL.states[screen_id] = {"session_id": session_id, "index": 0, "paused": False}
+                await PLAYBACK_CONTROL.broadcast(screen_ids, {"type": "master-state", "session_id": session_id, "index": 0, "paused": False})
+                await websocket.send_json({"type": "master-started", "screen_ids": screen_ids, "session_id": session_id})
+                log_event(username, "master_start", "screen", f"{len(screen_ids)} screens", {"screen_ids": screen_ids})
+            elif message_type == "master-command":
+                command = str(message.get("command") or "").lower()
+                if command not in {"play", "pause", "next", "previous"}:
+                    continue
+                outbound = []
+                for screen_id in screen_ids:
+                    state = PLAYBACK_CONTROL.states.setdefault(screen_id, {"session_id": secrets.token_urlsafe(12), "index": 0, "paused": False})
+                    count = PLAYBACK_CONTROL.item_count(screen_id)
+                    if command == "next":
+                        state["index"] = (int(state.get("index", 0)) + 1) % count
+                    elif command == "previous":
+                        state["index"] = (int(state.get("index", 0)) - 1 + count) % count
+                    elif command == "pause":
+                        state["paused"] = True
+                    else:
+                        state["paused"] = False
+                    outbound.append({"screen_id": screen_id, **state})
+                for state in outbound:
+                    screen_id = state.pop("screen_id")
+                    await PLAYBACK_CONTROL.broadcast([screen_id], {"type": "master-state", **state})
+                await websocket.send_json({"type": "master-command", "command": command, "states": outbound})
+                log_event(username, "master_command", "screen", command, {"screen_ids": screen_ids})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        PLAYBACK_CONTROL.admins.discard(websocket)
+
+
+@app.websocket("/ws/control/player")
+async def playback_control_player(websocket: WebSocket, code: str = "", instance: str = "") -> None:
+    screen_rows = rows("SELECT id FROM screens WHERE code=?", ((code or "").upper(),))
+    cleaned_instance = (instance or "").strip()[:80]
+    if not screen_rows or not cleaned_instance:
+        await websocket.close(code=4404)
+        return
+    screen_id = int(screen_rows[0]["id"])
+    screen = rows("SELECT max_players FROM screens WHERE id=?", (screen_id,))[0]
+    max_players = int(screen.get("max_players") or 1)
+    if max_players > 0:
+        active = [key for key in PLAYBACK_CONTROL.players if key[0] == screen_id and key[1] != cleaned_instance]
+        if len(active) >= max_players:
+            await websocket.close(code=4429)
+            return
+    key = (screen_id, cleaned_instance)
+    await websocket.accept()
+    PLAYBACK_CONTROL.players[key] = websocket
+    state = PLAYBACK_CONTROL.states.get(screen_id)
+    if state:
+        await PLAYBACK_CONTROL.send(websocket, {"type": "master-state", **state})
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if PLAYBACK_CONTROL.players.get(key) is websocket:
+            PLAYBACK_CONTROL.players.pop(key, None)
+
+
 @app.websocket("/ws/live/admin")
 async def live_admin_socket(websocket: WebSocket) -> None:
     username = validate_admin_session(websocket.cookies.get(SESSION_COOKIE), touch=True)
@@ -2480,6 +2616,13 @@ async def live_player_socket(websocket: WebSocket, code: str = "", instance: str
         return
     screen_id = int(screen_rows[0]["id"])
     key = (screen_id, cleaned_instance)
+    screen = rows("SELECT max_players FROM screens WHERE id=?", (screen_id,))[0]
+    max_players = int(screen.get("max_players") or 1)
+    if max_players > 0:
+        active = [key for key in LIVE_SHARE.players if key[0] == screen_id and key[1] != cleaned_instance]
+        if len(active) >= max_players:
+            await websocket.close(code=4429)
+            return
     await websocket.accept()
     LIVE_SHARE.players[key] = websocket
     session_id = LIVE_SHARE.targets.get(screen_id)

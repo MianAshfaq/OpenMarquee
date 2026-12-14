@@ -354,7 +354,8 @@ button,.primary{font:inherit;cursor:pointer}
 }
 .settings-card h3{margin:0 0 6px;font-size:18px}
 .settings-card p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
-.inline-setting{display:flex;align-items:center;gap:8px;margin-top:12px}.inline-setting label{font-size:12px;font-weight:700;color:var(--muted)}.inline-setting input{width:110px;height:36px}.inline-setting button{height:36px}
+.inline-setting{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}.inline-setting label{font-size:12px;font-weight:700;color:var(--muted)}.inline-setting input{width:104px;height:36px}.inline-setting button{height:36px;min-width:92px;padding-inline:12px;white-space:nowrap}
+.master-preview{height:220px;margin:16px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#07100d}.master-preview iframe{width:100%;height:100%;border:0}.master-controls{display:flex;justify-content:center;gap:10px;margin:12px 0}.master-controls .icon-control{width:44px;height:44px}
 .settings-icon{
   width:46px;
   height:46px;

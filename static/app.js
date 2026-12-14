@@ -25,6 +25,7 @@ const liveShare = {
   presentationScreenIds: [],
   active: false,
 };
+const masterControl = { socket: null, screens: [], sessionId: "" };
 const industryProfiles = [
   ["retail", "Retail"],
   ["hospital", "Hospital"],
@@ -399,6 +400,7 @@ function screenMeta(screen) {
   const rows = [
     ["fa-fingerprint", "Pairing", `<button class="pairing-code" data-action="copy-pairing-code" data-screen-id="${screen.id}" aria-label="Copy pairing code ${screen.code}" data-tooltip="Copy pairing code" title="Copy pairing code">${screen.code}</button>`],
     ["fa-layer-group", "Players", `${connected} connected ${connected > 1 ? '<span class="shared-tag">Shared</span>' : ""}`],
+    ["fa-user-lock", "Limit", Number(screen.max_players || 0) > 0 ? `${screen.max_players} player${Number(screen.max_players) === 1 ? "" : "s"}` : "Unlimited players"],
     ["fa-circle-info", "Access", escapeHtml(pairingState)],
     ["fa-photo-film", "Playlist", escapeHtml(screenPlaylistName(screen))],
     ["fa-tv", "Device", `${escapeHtml(screenBrandLabel(screen.brand || "unknown"))}${screen.model ? ` ${escapeHtml(screen.model)}` : ""}`],
@@ -765,6 +767,7 @@ function transitionPickerMarkup(selectedModes = ["fade"]) {
 
 function screenForm(screen = null) {
   const isEdit = !!screen;
+  const playerLimit = screen?.max_players === undefined || screen?.max_players === null ? 1 : Number(screen.max_players);
   return `
     <p class="eyebrow">${isEdit ? "EDIT DEVICE" : "NEW DEVICE"}</p>
     <h2>${isEdit ? "Update screen" : "Add a screen"}</h2>
@@ -781,6 +784,13 @@ function screenForm(screen = null) {
       <div class="field">
         <label>Runtime</label>
         <select name="runtime">${optionMarkup(runtimeOptions, screen?.runtime || "browser")}</select>
+      </div>
+      <div class="field">
+        <label>Pairing code player limit</label>
+        <select name="max_players">
+          ${[1,2,3,5,10].map((value) => `<option value="${value}" ${playerLimit === value ? "selected" : ""}>${value} player${value === 1 ? "" : "s"}</option>`).join("")}
+          <option value="0" ${playerLimit === 0 ? "selected" : ""}>Unlimited players</option>
+        </select>
       </div>
     </div>
     <div class="field"><label>Industry profile</label><select name="profile">${profileSelectOptions(screen?.profile || "")}</select></div>
@@ -1351,6 +1361,69 @@ function openBulkAssign(allScreens = false) {
     });
     toast(`Playlist published to ${targetScreens.length} screen${targetScreens.length === 1 ? "" : "s"}`);
     await refresh();
+  });
+}
+
+function masterSocketUrl() {
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/control/admin`;
+}
+
+function connectMasterAdmin() {
+  return new Promise((resolve, reject) => {
+    if (masterControl.socket?.readyState === WebSocket.OPEN) return resolve();
+    const socket = new WebSocket(masterSocketUrl());
+    masterControl.socket = socket;
+    const timeout = window.setTimeout(() => reject(new Error("Master control connection timed out")), 8000);
+    socket.onopen = () => { window.clearTimeout(timeout); resolve(); };
+    socket.onerror = () => { window.clearTimeout(timeout); reject(new Error("Master control connection failed")); };
+    socket.onclose = () => { if (masterControl.socket === socket) masterControl.socket = null; };
+  });
+}
+
+function sendMasterMessage(message) {
+  if (masterControl.socket?.readyState !== WebSocket.OPEN) throw new Error("Master control is not connected");
+  masterControl.socket.send(JSON.stringify(message));
+}
+
+async function openMasterControl(allScreens = false) {
+  const targetScreens = allScreens ? state.screens : selectedScreenList();
+  if (!targetScreens.length) return toast("Select screens first");
+  if (!state.playlists.length) return toast("Create a playlist first");
+  masterControl.screens = targetScreens;
+  const first = targetScreens[0];
+  showModal(`
+    <p class="eyebrow">MASTER PLAYBACK</p>
+    <h2>Synchronize ${targetScreens.length} screen${targetScreens.length === 1 ? "" : "s"}</h2>
+    <p class="modal-copy">Start one shared playback session. Next, previous, play, and pause commands are sent to every selected screen.</p>
+    <div class="field"><label>Playlist</label><select id="master-playlist">${playlistOptions()}</select></div>
+    <div class="master-preview"><iframe id="master-preview-frame" title="Master playback preview" src="${escapeHtml(playerUrl(first))}"></iframe></div>
+    <div class="master-controls">
+      <button class="icon-control" id="master-previous" type="button" aria-label="Previous item" data-tooltip="Previous item"><i class="fa-solid fa-backward-step"></i></button>
+      <button class="icon-control" id="master-pause" type="button" aria-label="Pause all" data-tooltip="Pause all"><i class="fa-solid fa-pause"></i></button>
+      <button class="icon-control" id="master-next" type="button" aria-label="Next item" data-tooltip="Next item"><i class="fa-solid fa-forward-step"></i></button>
+    </div>
+    <p class="helper-text" id="master-status">Choose a playlist and press Start synchronized playback.</p>
+    <div class="modal-footer">${modalCancelButton()}<button class="primary" id="master-start" type="button"><i class="fa-solid fa-clapperboard"></i><span>Start synchronized playback</span></button></div>
+  `, async () => {}, (dialog) => {
+    const ids = targetScreens.map((screen) => screen.id);
+    const status = dialog.querySelector("#master-status");
+    const start = async () => {
+      const playlistId = Number(dialog.querySelector("#master-playlist").value);
+      await api("/api/screens/assign-many", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ screen_ids: ids, playlist_id: playlistId }) });
+      await connectMasterAdmin();
+      sendMasterMessage({ type: "master-start", screen_ids: ids });
+      status.textContent = "Synchronized playback started on all selected screens.";
+      toast(`Synchronized playback started on ${ids.length} screen${ids.length === 1 ? "" : "s"}`);
+      await refresh();
+    };
+    dialog.querySelector("#master-start").onclick = () => start().catch((error) => { status.textContent = error.message; toast(error.message); });
+    for (const [id, command, label] of [["master-previous", "previous", "Previous sent"], ["master-next", "next", "Next sent"]]) {
+      dialog.querySelector(`#${id}`).onclick = () => { try { sendMasterMessage({ type: "master-command", command, screen_ids: ids }); status.textContent = label; } catch (error) { toast(error.message); } };
+    }
+    dialog.querySelector("#master-pause").onclick = () => {
+      try { const paused = dialog.querySelector("#master-pause").dataset.paused === "1"; const command = paused ? "play" : "pause"; sendMasterMessage({ type: "master-command", command, screen_ids: ids }); dialog.querySelector("#master-pause").dataset.paused = paused ? "0" : "1"; dialog.querySelector("#master-pause").innerHTML = `<i class="fa-solid fa-${paused ? "pause" : "play"}"></i>`; status.textContent = paused ? "Playback resumed" : "Playback paused"; } catch (error) { toast(error.message); }
+    };
+    dialog.addEventListener("close", () => { if (masterControl.socket) { masterControl.socket.close(); masterControl.socket = null; } }, { once: true });
   });
 }
 
@@ -1964,6 +2037,7 @@ $("#new-text").onclick = () => openTextBuilder();
 $("#new-countdown").onclick = () => openCountdownBuilder();
 $("#discover-screens").onclick = openDiscovery;
 $("#assign-selected").onclick = () => openBulkAssign(false);
+$("#master-play-selected").onclick = () => openMasterControl(false);
 $("#assign-all").onclick = () => openBulkAssign(true);
 $("#stop-selected").onclick = () => openBulkStop(false);
 $("#stop-all").onclick = () => openBulkStop(true);

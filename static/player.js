@@ -87,6 +87,10 @@ let index = 0;
 let timer = null;
 let controlTimer = null;
 let liveSocket = null;
+let masterSocket = null;
+let masterReconnectTimer = null;
+let masterPaused = false;
+let pendingMasterState = null;
 let livePeer = null;
 let liveSessionId = "";
 let liveActive = false;
@@ -111,6 +115,8 @@ form.onsubmit = (event) => {
     liveSocket = null;
     previousSocket.close();
   }
+  if (masterSocket) masterSocket.close();
+  connectMasterSocket();
   connectLiveSocket();
   sync(true);
 };
@@ -153,7 +159,14 @@ async function sync(first = false) {
   if (!code) return;
   try {
     const response = await fetch(`/api/player/${code}?instance=${encodeURIComponent(instanceId)}`, { cache: "no-store" });
-    if (!response.ok) throw new Error();
+    if (!response.ok) {
+      if (response.status === 409) {
+        finishPlayerBoot(true);
+        input.placeholder = "LIMIT REACHED";
+        return;
+      }
+      throw new Error();
+    }
     const nextManifest = await response.json();
     const nextKey = buildManifestKey(nextManifest);
     const hadItems = !!manifest?.items?.length;
@@ -168,6 +181,11 @@ async function sync(first = false) {
 
     if (first || !stage.children.length || changed || (!hadItems && hasItems)) {
       play(nextManifest.sync_mode === "synchronized" ? synchronizedStartIndex(nextManifest) : 0);
+    }
+    if (pendingMasterState) {
+      const queued = pendingMasterState;
+      pendingMasterState = null;
+      applyMasterState(queued);
     }
   } catch {
     if (first) {
@@ -347,6 +365,40 @@ function attemptVideoPlayback(video) {
 function liveSocketUrl() {
   const protocol = location.protocol === "https:" ? "wss" : "ws";
   return `${protocol}://${location.host}/ws/live/player?code=${encodeURIComponent(code)}&instance=${encodeURIComponent(instanceId)}`;
+}
+
+function masterSocketUrl() {
+  const protocol = location.protocol === "https:" ? "wss" : "ws";
+  return `${protocol}://${location.host}/ws/control/player?code=${encodeURIComponent(code)}&instance=${encodeURIComponent(instanceId)}`;
+}
+
+function applyMasterState(message) {
+  if (!message || message.type !== "master-state") return;
+  if (!manifest?.items?.length) { pendingMasterState = message; return; }
+  const nextIndex = Math.max(0, Math.min(Number(message.index || 0), manifest.items.length - 1));
+  masterPaused = !!message.paused;
+  play(nextIndex);
+  if (masterPaused) {
+    playbackPaused = true;
+    clearTimeout(timer);
+    window.setTimeout(() => stage.querySelectorAll("video,audio").forEach((media) => media.pause()), 50);
+    pauseControl.innerHTML = '<i class="fa-solid fa-play"></i>';
+    pauseControl.setAttribute("aria-label", "Resume playback");
+  }
+}
+
+function connectMasterSocket() {
+  window.clearTimeout(masterReconnectTimer);
+  if (!code || masterSocket?.readyState === WebSocket.OPEN || masterSocket?.readyState === WebSocket.CONNECTING) return;
+  const socket = new WebSocket(masterSocketUrl());
+  masterSocket = socket;
+  socket.onmessage = (event) => {
+    try { applyMasterState(JSON.parse(event.data)); } catch {}
+  };
+  socket.onclose = () => {
+    if (masterSocket === socket) masterSocket = null;
+    masterReconnectTimer = window.setTimeout(connectMasterSocket, 3000);
+  };
 }
 
 function sendPlayerSignal(message) {
@@ -916,6 +968,7 @@ function escapeHtml(value) {
 
 hidePlayerControls();
 if (code) {
+  connectMasterSocket();
   connectLiveSocket();
   sync(true);
 }
