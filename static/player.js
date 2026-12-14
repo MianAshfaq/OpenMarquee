@@ -4,6 +4,7 @@ const form = document.querySelector("#pair-form");
 const input = document.querySelector("#code");
 const playerControls = document.querySelector("#player-controls");
 const previousControl = document.querySelector("#previous-control");
+const pauseControl = document.querySelector("#pause-control");
 const nextControl = document.querySelector("#next-control");
 const fullscreenToggle = document.querySelector("#fullscreen-toggle");
 const playerBoot = document.querySelector("#player-boot");
@@ -93,6 +94,7 @@ let liveReconnectTimer = null;
 let livePlaybackWatchdog = null;
 let liveLastVideoTime = -1;
 let instantSceneChange = false;
+let playbackPaused = false;
 const instanceId = readStorage("sessionStorage", "openmarquee-instance") || createInstanceId();
 writeStorage("sessionStorage", "openmarquee-instance", instanceId);
 
@@ -732,6 +734,9 @@ async function createSplitScene(items, visualIndex) {
 
 async function play(sceneIndex) {
   if (liveActive) return;
+  playbackPaused = false;
+  pauseControl.innerHTML = '<i class="fa-solid fa-pause"></i>';
+  pauseControl.setAttribute("aria-label", "Pause playback");
   clearTimeout(timer);
   index = sceneIndex;
 
@@ -779,11 +784,36 @@ function previous() {
   play((index - step + manifest.items.length) % manifest.items.length);
 }
 
+function togglePlaybackPause() {
+  if (!manifest?.items?.length) return;
+  if (playbackPaused) {
+    play(index);
+    return;
+  }
+  playbackPaused = true;
+  clearTimeout(timer);
+  stage.querySelectorAll("video,audio").forEach((media) => media.pause());
+  pauseControl.innerHTML = '<i class="fa-solid fa-play"></i>';
+  pauseControl.setAttribute("aria-label", "Resume playback");
+}
+
 async function requestFullscreenMode() {
-  if (document.fullscreenElement) return;
+  if (document.fullscreenElement || document.documentElement.classList.contains("player-css-fullscreen")) return true;
   try {
-    await document.documentElement.requestFullscreen();
+    if (document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
   } catch {}
+  document.documentElement.classList.add("player-css-fullscreen");
+  document.body.classList.add("player-css-fullscreen");
+  return true;
+}
+
+async function exitFullscreenMode() {
+  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+  document.documentElement.classList.remove("player-css-fullscreen");
+  document.body.classList.remove("player-css-fullscreen");
 }
 
 function hidePlayerControls() {
@@ -798,8 +828,8 @@ function showPlayerControls() {
 }
 
 fullscreenToggle.onclick = async () => {
-  if (document.fullscreenElement) {
-    await document.exitFullscreen().catch(() => {});
+  if (document.fullscreenElement || document.documentElement.classList.contains("player-css-fullscreen")) {
+    await exitFullscreenMode();
     hidePlayerControls();
     return;
   }
@@ -810,6 +840,12 @@ fullscreenToggle.onclick = async () => {
 previousControl.onclick = (event) => {
   event.stopPropagation();
   previous();
+  showPlayerControls();
+};
+
+pauseControl.onclick = (event) => {
+  event.stopPropagation();
+  togglePlaybackPause();
   showPlayerControls();
 };
 
@@ -840,7 +876,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (key.toLowerCase() === "f") requestFullscreenMode();
   if (event.key === "Escape") {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    exitFullscreenMode();
     hidePlayerControls();
   } else {
     showPlayerControls();
@@ -851,7 +887,7 @@ document.addEventListener("fullscreenchange", () => {
     ? '<i class="fa-solid fa-compress"></i>'
     : '<i class="fa-solid fa-expand"></i>';
   fullscreenToggle.setAttribute("aria-label", document.fullscreenElement ? "Exit fullscreen" : "Fullscreen");
-  if (document.fullscreenElement) showPlayerControls();
+  if (document.fullscreenElement || document.documentElement.classList.contains("player-css-fullscreen")) showPlayerControls();
   else hidePlayerControls();
 });
 

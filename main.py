@@ -75,7 +75,10 @@ LICENSE_PROVIDER_URL = os.getenv("OPENMARQUEE_LICENSE_PROVIDER_URL", "https://li
 LICENSE_PROVIDER_TOKEN = os.getenv("OPENMARQUEE_LICENSE_PROVIDER_TOKEN", "").strip()
 LICENSE_PROVIDER_VALIDATE_PATH = os.getenv("OPENMARQUEE_LICENSE_VALIDATE_PATH", "/api/v1/heartbeat").strip()
 LICENSE_PROVIDER_ACTIVATE_PATH = os.getenv("OPENMARQUEE_LICENSE_ACTIVATE_PATH", "/api/v1/heartbeat").strip()
-LICENSE_REMOTE_CHECK_SECONDS = int(os.getenv("OPENMARQUEE_LICENSE_REMOTE_CHECK_SECONDS", str(5 * 60)))
+LICENSE_REMOTE_CHECK_SECONDS = int(os.getenv("OPENMARQUEE_LICENSE_REMOTE_CHECK_SECONDS", "60"))
+PLAYER_PAIR_RATE_WINDOW = 60
+PLAYER_PAIR_MAX_INVALID = 12
+PLAYER_PAIR_ATTEMPTS: dict[str, list[int]] = {}
 LICENSE_OFFLINE_GRACE_SECONDS = int(os.getenv("OPENMARQUEE_LICENSE_OFFLINE_GRACE_SECONDS", str(72 * 60 * 60)))
 URL_MEDIA_KINDS = {
     "webpage",
@@ -2280,11 +2283,19 @@ def delete_screen(screen_id: int, _admin: str = Depends(require_admin)) -> dict:
 
 @app.get("/api/player/{code}")
 def player_manifest(request: Request, code: str, instance: str = "") -> dict:
+    now = int(time.time())
+    client_ip = remote_ip(request)[:80]
+    attempt_key = f"{client_ip}:{code[:24].upper()}"
+    recent_attempts = [stamp for stamp in PLAYER_PAIR_ATTEMPTS.get(attempt_key, []) if now - stamp < PLAYER_PAIR_RATE_WINDOW]
+    if len(recent_attempts) >= PLAYER_PAIR_MAX_INVALID:
+        raise HTTPException(429, "Too many pairing attempts. Try again in one minute.")
     screens = rows("SELECT * FROM screens WHERE code=?", (code.upper(),))
     if not screens:
+        recent_attempts.append(now)
+        PLAYER_PAIR_ATTEMPTS[attempt_key] = recent_attempts
         raise HTTPException(404, "Pairing code not found")
+    PLAYER_PAIR_ATTEMPTS.pop(attempt_key, None)
     screen = screens[0]
-    now = int(time.time())
     if not screen.get("paired_at") and int(screen.get("code_expires_at") or 0) < now:
         screen = ensure_pairing_code(screen)
         raise HTTPException(410, "Pairing code expired. Refresh the pairing code from the admin panel.")
