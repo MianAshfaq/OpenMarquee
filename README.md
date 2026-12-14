@@ -106,6 +106,8 @@ Production deployment guidance lives in:
 - `docker-compose.yml`
 - `.env.example`
 
+License issuance and renewal procedures live in `LICENSE_OPERATIONS.md`.
+
 ## Roadmap
 
 Dedicated Android TV APK packaging, Raspberry Pi image, template designer,
