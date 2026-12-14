@@ -1110,7 +1110,7 @@ def auth_login(
     if locked_for:
         raise HTTPException(429, f"Too many failed attempts. Try again in {locked_for // 60 + 1} minutes.")
     cleaned_username = username.strip()
-    if cleaned_username == SUPER_ADMIN_USERNAME:
+    if cleaned_username.casefold() == SUPER_ADMIN_USERNAME.casefold():
         stored_super_password = read_setting("super_admin_password_hash")
         if not stored_super_password or not verify_password(password, stored_super_password):
             record_login_failure(address)
@@ -1126,7 +1126,7 @@ def auth_login(
         set_session_cookie(response, SUPER_ADMIN_USERNAME)
         log_event(SUPER_ADMIN_USERNAME, "login", "auth", SUPER_ADMIN_USERNAME, {"ip": address})
         return {"ok": True, "username": SUPER_ADMIN_USERNAME, "is_super_admin": True, "mfa_enabled": mfa_enabled, "license": license_status()}
-    if cleaned_username != ADMIN_USERNAME:
+    if cleaned_username.casefold() != ADMIN_USERNAME.casefold():
         record_login_failure(address)
         log_event("anonymous", "failed_login", "auth", cleaned_username or "unknown", {"ip": address})
         raise HTTPException(401, "Invalid username or password")
