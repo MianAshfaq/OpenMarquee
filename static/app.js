@@ -558,6 +558,7 @@ function renderLicenseStatus() {
   const instanceEl = $("#license-instance");
   const generateButton = $("#license-generate");
   const superPasswordButton = $("#super-password");
+  const heartbeatButton = $("#license-heartbeat");
   const syncButton = $("#license-sync");
   if (!modeEl || !daysEl || !instanceEl) return;
   if (banner) banner.hidden = !license.expired;
@@ -572,6 +573,7 @@ function renderLicenseStatus() {
   if (providerEl) providerEl.textContent = provider.configured ? (provider.online ? "CyberOly online" : "CyberOly offline grace") : "Offline validation";
   if (generateButton) generateButton.style.display = state.auth.is_super_admin && !provider.configured ? "inline-grid" : "none";
   if (superPasswordButton) superPasswordButton.style.display = state.auth.is_super_admin ? "inline-grid" : "none";
+  if (heartbeatButton) heartbeatButton.style.display = state.auth.authenticated ? "inline-grid" : "none";
   if (syncButton) syncButton.style.display = state.auth.is_super_admin && provider.configured ? "inline-grid" : "none";
   const portInput = $("#server-port");
   if (portInput && document.activeElement !== portInput) portInput.value = state.settings.server_port || location.port || 8787;
@@ -1824,6 +1826,20 @@ async function syncLicenseNow() {
   await refresh();
 }
 
+async function sendLicenseHeartbeat() {
+  const button = $("#license-heartbeat");
+  if (button) button.disabled = true;
+  try {
+    const result = await api("/api/license/heartbeat", { method: "POST" });
+    state.settings.license = result.status;
+    state.auth.license = result.status;
+    toast(result.registered ? "License heartbeat sent" : "Provider unavailable; offline status retained");
+    await refresh();
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function openSuperPasswordModal() {
   if (!state.auth.is_super_admin) {
     toast("Super admin access required");
@@ -2009,6 +2025,7 @@ $("#server-port-save").onclick = async () => {
 };
 $("#license-activate").onclick = openLicenseActivateModal;
 $("#license-generate").onclick = openLicenseGenerateModal;
+$("#license-heartbeat").onclick = () => sendLicenseHeartbeat().catch((error) => toast(error.message));
 $("#license-sync").onclick = () => syncLicenseNow().catch((error) => toast(error.message));
 $("#super-password").onclick = openSuperPasswordModal;
 

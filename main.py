@@ -1558,6 +1558,24 @@ def sync_license(request: Request, _super_admin: str = Depends(require_super_adm
     return {"ok": True, "status": status}
 
 
+@app.post("/api/license/heartbeat")
+def license_heartbeat(request: Request, _admin: str = Depends(require_admin)) -> dict:
+    """Refresh the installation registration and cached provider status on demand."""
+    status = license_status(force_remote=True)
+    provider = status.get("provider") or {}
+    log_event(_admin, "license_heartbeat", "license", status.get("mode"), {
+        "ip": remote_ip(request),
+        "online": bool(provider.get("online")),
+        "instance_id": status.get("instance_id"),
+    })
+    return {
+        "ok": True,
+        "status": status,
+        "registered": bool(provider.get("online")),
+        "message": "Installation heartbeat sent" if provider.get("online") else "Provider unavailable; offline status retained",
+    }
+
+
 @app.get("/api/dashboard")
 def dashboard(_admin: str = Depends(require_admin)) -> dict:
     folders = rows("SELECT * FROM media_folders ORDER BY LOWER(name)")
@@ -2713,5 +2731,7 @@ if __name__ == "__main__":
     import uvicorn
 
     selected_port = int(read_setting("server_port") or os.getenv("OPENMARQUEE_PORT", "8787"))
+    # Register new installations promptly without delaying local startup when offline.
+    threading.Thread(target=lambda: license_status(force_remote=True), daemon=True).start()
     threading.Timer(1.2, lambda: __import__("webbrowser").open(f"http://localhost:{selected_port}")).start()
     uvicorn.run(app, host="0.0.0.0", port=selected_port, log_config=None, access_log=False)

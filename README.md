@@ -83,6 +83,13 @@ http://YOUR-PC-IP:8787/player?code=ABC123
 
 Use the screen pairing code in place of `ABC123`.
 
+On every new installation, OpenMarquee sends a non-blocking registration
+heartbeat when the server starts. Administrators can also use the heartbeat
+icon in Settings to retry registration and refresh the live license status.
+The first heartbeat may appear in the License Hub as an unnamed installation;
+the installation code shown in Settings is the permanent identifier for that
+machine.
+
 The same paired code can be opened in multiple browsers or tabs. Every player receives the same assigned content, while only an authenticated administrator can stop sharing, change playback, or shut down OpenMarquee.
 
 ## Administrator controls
