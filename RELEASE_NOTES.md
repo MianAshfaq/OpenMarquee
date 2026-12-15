@@ -1,4 +1,4 @@
-# OpenMarquee 0.3.3
+# OpenMarquee 1.3.0
 
 ## Security and operations hardening
 
@@ -22,7 +22,7 @@ This update also includes the earlier text-ad fixes from the 0.3.2 maintenance r
 
 ## Downloads
 
-- `OpenMarquee-Setup-v0.3.3.exe`: recommended Windows installer after the release build is published.
-- `OpenMarquee-v0.3.3-portable.zip`: extract and run `OpenMarquee.exe` without installation.
+- `OpenMarquee-Setup-v1.3.0.exe`: recommended Windows installer after the release build is published.
+- `OpenMarquee-v1.3.0-portable.zip`: extract and run `OpenMarquee.exe` without installation.
 
 The release build is scanned with Microsoft Defender and includes `SHA256SUMS.txt`. The binaries are not digitally signed; broad Windows SmartScreen reputation requires a recognized code-signing certificate.

@@ -52,7 +52,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS.mkdir(parents=True, exist_ok=True)
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="OpenMarquee", version="0.3.3")
+app = FastAPI(title="OpenMarquee", version="1.3.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.mount("/media", StaticFiles(directory=UPLOADS), name="media")
 APP_STARTED_AT = int(time.time())
@@ -544,7 +544,7 @@ def license_provider_request(path: str, payload: dict) -> dict:
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "OpenMarquee-License-Client/0.3.3",
+        "User-Agent": "OpenMarquee-License-Client/1.3.0",
     }
     if LICENSE_PROVIDER_TOKEN:
         headers["Authorization"] = f"Bearer {LICENSE_PROVIDER_TOKEN}"

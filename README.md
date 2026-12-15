@@ -49,7 +49,7 @@ contact `+923237770170` or `miana394@gmail.com`.
 
 ### Recommended installer
 
-The latest source update is `0.3.3`. The portable `OpenMarquee-v0.3.3-portable.zip` can be extracted and started with `OpenMarquee.exe`; writable data is stored under `%LOCALAPPDATA%\OpenMarquee`. A Setup EXE is published separately when the Windows packaging environment has Inno Setup 6 available.
+The latest source update is `1.3.0`. The portable `OpenMarquee-v1.3.0-portable.zip` can be extracted and started with `OpenMarquee.exe`; writable data is stored under `%LOCALAPPDATA%\OpenMarquee`. A Setup EXE is published separately when the Windows packaging environment has Inno Setup 6 available.
 
 The installer displays the OpenMarquee Terms and Conditions and requires acceptance before installation. Release assets include `SHA256SUMS.txt` for integrity verification. The current binaries are Microsoft Defender scanned but not digitally signed; broad Windows SmartScreen reputation requires a recognized publisher code-signing certificate.
 
