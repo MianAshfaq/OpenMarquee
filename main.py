@@ -687,6 +687,13 @@ def license_is_valid() -> bool:
     return bool(license_status()["valid"])
 
 
+@app.on_event("startup")
+async def register_installation_on_startup() -> None:
+    """Start provider registration without delaying local server startup."""
+    if license_provider_enabled():
+        asyncio.create_task(asyncio.to_thread(license_status, True))
+
+
 def log_event(actor: str, action: str, target_type: str, target_name: str | None = None, details: dict | None = None) -> None:
     payload = details or {}
     logger.info("%s %s %s %s", actor, action, target_type, target_name or "")
@@ -2731,7 +2738,5 @@ if __name__ == "__main__":
     import uvicorn
 
     selected_port = int(read_setting("server_port") or os.getenv("OPENMARQUEE_PORT", "8787"))
-    # Register new installations promptly without delaying local startup when offline.
-    threading.Thread(target=lambda: license_status(force_remote=True), daemon=True).start()
     threading.Timer(1.2, lambda: __import__("webbrowser").open(f"http://localhost:{selected_port}")).start()
     uvicorn.run(app, host="0.0.0.0", port=selected_port, log_config=None, access_log=False)

@@ -165,6 +165,16 @@ async function sync(first = false) {
         input.placeholder = "LIMIT REACHED";
         return;
       }
+      if (response.status === 404 || response.status === 410) {
+        removeStorage("localStorage", "openmarquee-code");
+        code = "";
+        manifest = null;
+        manifestKey = "";
+        finishPlayerBoot(true);
+        input.value = "";
+        input.placeholder = response.status === 410 ? "EXPIRED" : "INVALID";
+        return;
+      }
       throw new Error();
     }
     const nextManifest = await response.json();
@@ -188,14 +198,11 @@ async function sync(first = false) {
       applyMasterState(queued);
     }
   } catch {
+    // Keep a valid pairing code during temporary LAN/Wi-Fi outages. The next
+    // polling attempt can recover playback without forcing re-pairing.
     if (first) {
-      removeStorage("localStorage", "openmarquee-code");
-      code = "";
-      manifest = null;
-      manifestKey = "";
-      finishPlayerBoot(true);
-      input.value = "";
-      input.placeholder = "INVALID";
+      finishPlayerBoot(false);
+      transitionScene(createIdleScene());
     }
   }
 }
@@ -220,10 +227,23 @@ function cleanupScene(scene) {
     window.clearInterval(Number(node.dataset.timerId));
   });
   scene.querySelectorAll("video,audio").forEach((media) => {
+    window.clearTimeout(media.__openMarqueeRecoveryTimer);
     media.pause();
     media.removeAttribute("src");
     media.load();
   });
+}
+
+function scheduleMediaRecovery(media) {
+  window.clearTimeout(media.__openMarqueeRecoveryTimer);
+  media.__openMarqueeRecoveryTimer = window.setTimeout(() => {
+    if (!media.ended && !playbackPaused && !liveActive) nextInstant();
+  }, 15000);
+}
+
+function clearMediaRecovery(media) {
+  window.clearTimeout(media.__openMarqueeRecoveryTimer);
+  media.__openMarqueeRecoveryTimer = null;
 }
 
 function transitionScene(nextScene) {
@@ -592,6 +612,9 @@ function createVideoPanel(item) {
   video.dataset.fit = fitMode();
   video.onended = () => nextInstant();
   video.onerror = () => nextInstant();
+  video.onstalled = () => scheduleMediaRecovery(video);
+  video.onwaiting = () => scheduleMediaRecovery(video);
+  video.onplaying = () => clearMediaRecovery(video);
 
   panel.append(backdrop, video);
   attemptPlay(backdrop);
@@ -634,6 +657,9 @@ function createAudioPanel(item) {
   audio.autoplay = true;
   audio.onended = () => nextInstant();
   audio.onerror = () => nextInstant();
+  audio.onstalled = () => scheduleMediaRecovery(audio);
+  audio.onwaiting = () => scheduleMediaRecovery(audio);
+  audio.onplaying = () => clearMediaRecovery(audio);
   panel.appendChild(audio);
   attemptPlay(audio);
   return panel;
