@@ -45,12 +45,6 @@ period and automatically rechecks renewal or revocation. Never put the token in
 the browser, `.env.example`, or a public repository. To purchase or renew,
 contact `+923237770170` or `miana394@gmail.com`.
 
-The vendor portal also provides password recovery at
-`https://license.cyberoly.com/auth/forgot-password`. It sends a one-time OTP
-to the protected recovery email, expires the OTP after 10 minutes, clears it
-after one successful use, rate-limits requests, and records the recovery in the
-portal audit log.
-
 ## Run on Windows
 
 ### Recommended installer

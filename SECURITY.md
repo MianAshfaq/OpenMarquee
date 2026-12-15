@@ -17,7 +17,6 @@ publishing an exploit in an issue.
 - separate super-admin credential rotation and MFA coverage
 - signed installation-bound license keys
 - optional CyberOly live license validation with cached offline grace
-- vendor portal password recovery with one-time, 10-minute email OTPs
 
 ## Production guidance
 
@@ -28,7 +27,6 @@ publishing an exploit in an issue.
 - configure the exact CyberOly validate/activate API paths supplied by the license portal owner
 - use a short-lived, product-scoped CyberOly API token where supported and rotate it if it is exposed
 - keep the provider response authoritative: `valid`, `status`, and `expires_at` are required; revocation must return `valid: false`
-- protect the vendor recovery mailbox and Authenticator account; recovery OTPs are single-use and should never be shared
 - understand that no local license can be made impossible to copy; live validation, installation binding, server-side secrets, and revocation are the protection layers
 - place OpenMarquee behind TLS if exposed outside the local network
 - keep managed players on a restricted VLAN where possible

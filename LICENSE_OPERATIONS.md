@@ -30,12 +30,3 @@ Register each product with its own installation code and product name. Do not
 reuse an installation code between products. The product-aware dashboard and
 release channel should be kept separate so a SmartHR license or update can
 never be applied to OpenMarquee.
-
-## Recovery and security
-
-- Vendor password recovery is available at
-  `https://license.cyberoly.com/auth/forgot-password`.
-- Recovery codes are emailed only to the protected vendor address.
-- Each recovery OTP expires after 10 minutes and is cleared after one use.
-- Microsoft Authenticator MFA, rate limiting, audit logs, signed responses, and
-  offline grace limits remain enabled.
