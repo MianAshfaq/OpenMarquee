@@ -42,8 +42,9 @@ update metadata. OpenMarquee also supports custom validate/activate paths for a
 future multi-product API.
 The server caches the last valid response for the configured offline grace
 period and automatically rechecks renewal or revocation. Never put the token in
-the browser, `.env.example`, or a public repository. To purchase or renew,
-contact `+923237770170` or `miana394@gmail.com`.
+the browser, `.env.example`, or a public repository. The first installation
+includes a 30-day evaluation period. Continued use requires a commercial
+license; contact `info@cyberoly.com` for purchase or renewal inquiries.
 
 ## Run on Windows
 
@@ -118,8 +119,8 @@ variants.
 
 ## License
 
-OpenMarquee is provided under the **OpenMarquee Free Use License**. It is free
-to use, modify, and redistribute for lawful purposes. Modified redistributions
-must include the license, identify their changes, and must not present
-themselves as official OpenMarquee releases. See [`LICENSE`](LICENSE) for the
-complete terms.
+OpenMarquee is proprietary software. New installations include a 30-day free
+evaluation period. Continued use requires a commercial license. Modification,
+copying, redistribution, sublicensing, resale, and bypassing activation are not
+permitted without written authorization. For licensing inquiries, contact
+`info@cyberoly.com`. See [`LICENSE`](LICENSE) for the complete terms.

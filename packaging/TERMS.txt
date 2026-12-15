@@ -4,8 +4,8 @@ Last updated: June 30, 2026
 
 Please read these terms before installing or using OpenMarquee. By accepting these terms and installing the software, you agree to the following conditions.
 
-1. OPEN-SOURCE LICENSE
-OpenMarquee is provided under the OpenMarquee Free Use License. You may use, copy, modify, and redistribute copies for lawful purposes subject to the copyright and license notice included with the software. Modified redistributions must identify their changes and must not present themselves as official OpenMarquee releases.
+1. EVALUATION AND COMMERCIAL LICENSE
+OpenMarquee is proprietary software. A new installation may be used free of charge for thirty (30) days for evaluation and testing. Continued use after the trial requires a valid commercial license issued by CyberOly. Modification, copying, publication, redistribution, sublicensing, resale, and bypassing activation or security controls are not permitted without written authorization. For licensing inquiries, contact info@cyberoly.com.
 
 2. AUTHORIZED USE
 You are responsible for deploying OpenMarquee only on computers, displays, networks, and accounts that you own or are authorized to manage. You must protect administrator passwords, MFA secrets, pairing codes, and network access.

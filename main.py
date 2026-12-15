@@ -678,7 +678,7 @@ def license_status(force_remote: bool = False) -> dict:
         "online": not bool(remote_error),
         "last_checked_at": last_checked if not should_check else int(read_setting("license_remote_checked_at") or 0),
         "error": remote_error,
-        "contact": {"phone": "+923237770170", "email": "miana394@gmail.com"},
+        "contact": {"email": "info@cyberoly.com"},
     }
     return local
 

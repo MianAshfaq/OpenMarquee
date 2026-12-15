@@ -668,7 +668,7 @@ function render() {
     helpCard("14. When does the administrator sign out?", "The Admin Panel signs out after 10 minutes without keyboard, mouse, or touch activity. Passive dashboard updates do not keep the session alive. Active live sharing is stopped before an inactivity logout.", "This rule is enforced by both the browser and server session record."),
     helpCard("15. How do I shut down OpenMarquee?", "Only a signed-in administrator can use the power icon in the header. Confirming shutdown stops live sharing, notifies connected players, closes the local service, and displays a safe offline message.", "The computer itself remains on. Start OpenMarquee again from its Desktop shortcut."),
     helpCard("16. Where are the Windows downloads?", "Compiled installers are attached to the GitHub Releases page, not stored in the source-code folders. Use the latest Setup EXE for installation or the portable ZIP for an extracted copy.", "The installer requires acceptance of the Terms and Conditions. Verify downloads with SHA256SUMS.txt. SmartScreen reputation requires a recognized code-signing certificate."),
-    helpCard("17. How does licensing work?", "Every new installation starts with a 30-day free trial. After that, normal admin actions require an active license. With CyberOly provider mode, the super admin activates the license issued by the License Hub and OpenMarquee automatically rechecks renewal or revocation.", "License keys are bound to one installation instance. Purchase or renewal support: +923237770170 or miana394@gmail.com."),
+    helpCard("17. How does licensing work?", "Every new installation starts with a 30-day free trial. After that, continued use requires an active commercial license. With CyberOly provider mode, the super admin activates the license issued by the License Hub and OpenMarquee automatically rechecks renewal or revocation.", "Licenses are bound to one installation instance. Purchase or renewal inquiries: info@cyberoly.com."),
   ];
 
   $("#overview-screens").innerHTML = state.screens.map(overviewScreenCard).join("") || '<p class="empty">No screens paired yet.</p>';
@@ -1780,7 +1780,7 @@ function openLicenseActivateModal() {
     <h2>Activate license</h2>
     <p class="modal-copy">Only the super admin can activate a license. Paste the license key issued by the CyberOly License Hub. Offline signed keys remain supported when live provider mode is not configured.</p>
     <div class="field"><label>License key</label><textarea name="license_key" rows="5" required placeholder="OML1..."></textarea></div>
-    <p class="helper-text">To purchase or renew: +923237770170 or miana394@gmail.com</p>
+    <p class="helper-text">For licensing inquiries: info@cyberoly.com</p>
     <div class="modal-footer">${modalCancelButton()}<button class="primary"><i class="fa-solid fa-key"></i><span>Activate</span></button></div>
   `, async (formData) => {
     const result = await api("/api/license/activate", { method: "POST", body: formData });

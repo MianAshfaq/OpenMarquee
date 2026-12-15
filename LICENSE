@@ -1,24 +1,35 @@
-OpenMarquee Free Use License
+OpenMarquee Evaluation and Commercial License
 
 Copyright (c) 2026 Muhammad Ashfaq and OpenMarquee contributors
 
-Permission is granted, free of charge, to any person obtaining a copy of
-OpenMarquee and its associated documentation (the "Software"), to use, copy,
-modify, and redistribute the Software for any lawful purpose, subject to the
-following conditions:
+OpenMarquee is proprietary software. No rights are granted except the limited
+evaluation right described below.
 
-1. This copyright notice and license text must be included in all copies or
-   substantial portions of the Software.
-2. Modified redistributions must clearly state that the Software has been
-   modified and must not imply endorsement by Muhammad Ashfaq or the
-   OpenMarquee contributors without written permission.
-3. This license does not grant permission to use the OpenMarquee name, logo,
-   trademarks, or official branding to misrepresent a modified redistribution
-   as an official release.
+1. EVALUATION PERIOD
+   A new installation may be used free of charge for thirty (30) days for
+   evaluation and testing. The trial is installation-bound and may not be
+   reset, extended, or transferred by copying application data.
+
+2. COMMERCIAL LICENSE
+   Continued use after the evaluation period requires a valid license issued
+   by CyberOly for the installation. For licensing, renewal, or purchase
+   inquiries, contact info@cyberoly.com.
+
+3. RESTRICTIONS
+   Without prior written permission, you may not modify, copy, publish,
+   redistribute, sublicense, sell, rent, lease, share, or create derivative
+   works from OpenMarquee or its source code. You may not remove copyright,
+   license, product-identification, or security notices, or bypass licensing,
+   activation, pairing, or access controls.
+
+4. OWNERSHIP AND BRANDING
+   OpenMarquee, its source code, binaries, design, name, logo, and trademarks
+   remain the property of Muhammad Ashfaq and the OpenMarquee contributors.
+   This license does not grant permission to use the OpenMarquee name, logo,
+   or branding in another product.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
-LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE
-OR OTHER DEALINGS IN THE SOFTWARE.
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. TO THE MAXIMUM EXTENT
+PERMITTED BY LAW, THE AUTHORS AND COPYRIGHT HOLDERS ARE NOT LIABLE FOR ANY
+CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM USE OF THE SOFTWARE.
