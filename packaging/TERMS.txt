@@ -5,7 +5,7 @@ Last updated: June 30, 2026
 Please read these terms before installing or using OpenMarquee. By accepting these terms and installing the software, you agree to the following conditions.
 
 1. OPEN-SOURCE LICENSE
-OpenMarquee is provided under the MIT License. You may use, copy, modify, merge, publish, distribute, sublicense, or sell copies subject to the copyright and license notice included with the software.
+OpenMarquee is provided under the OpenMarquee Free Use License. You may use, copy, modify, and redistribute copies for lawful purposes subject to the copyright and license notice included with the software. Modified redistributions must identify their changes and must not present themselves as official OpenMarquee releases.
 
 2. AUTHORIZED USE
 You are responsible for deploying OpenMarquee only on computers, displays, networks, and accounts that you own or are authorized to manage. You must protect administrator passwords, MFA secrets, pairing codes, and network access.

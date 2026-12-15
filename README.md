@@ -118,4 +118,8 @@ variants.
 
 ## License
 
-MIT. OpenMarquee is free to use, modify, and redistribute.
+OpenMarquee is provided under the **OpenMarquee Free Use License**. It is free
+to use, modify, and redistribute for lawful purposes. Modified redistributions
+must include the license, identify their changes, and must not present
+themselves as official OpenMarquee releases. See [`LICENSE`](LICENSE) for the
+complete terms.
